@@ -218,6 +218,65 @@ async function settleAndAuditRoute(page, routeLabel, shotPath, overflowRoutes, r
   return metrics;
 }
 
+
+/** R14: prove observation cards fit between fixed chrome and both ends of
+ * their existing horizontally scrollable tables can actually be reached.
+ * A visible DOM node / page-width check alone is not visual evidence. */
+async function captureObservationWithoutChrome(locator, shotPath) {
+  await locator.evaluate(el => {
+    el.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'});
+    const header = document.querySelector('header');
+    const nav = document.querySelector('[aria-label="移动端主导航"]');
+    if (!header || !nav) throw new Error('R14 missing fixed chrome');
+    const safeTop = Math.max(0, header.getBoundingClientRect().bottom);
+    const safeBottom = Math.min(innerHeight, nav.getBoundingClientRect().top);
+    const rect = el.getBoundingClientRect();
+    const target = safeTop + (safeBottom - safeTop - rect.height) / 2;
+    window.scrollBy({top: rect.top - target, behavior:'instant'});
+  });
+  const audit = await locator.evaluate(el => {
+    const header = document.querySelector('header');
+    const nav = document.querySelector('[aria-label="移动端主导航"]');
+    const table = el.querySelector('table');
+    const wrapper = table?.parentElement;
+    const headers = table?.querySelectorAll('thead th');
+    if (!header || !nav || !wrapper || !headers?.length) throw new Error('R14 missing observation table');
+    const bounds = () => {
+      const r = el.getBoundingClientRect();
+      const safeTop = Math.max(0, header.getBoundingClientRect().bottom);
+      const safeBottom = Math.min(innerHeight, nav.getBoundingClientRect().top);
+      return {panelTop:r.top, panelBottom:r.bottom, safeTop, safeBottom,
+        unobscured:r.top >= safeTop - 1 && r.bottom <= safeBottom + 1};
+    };
+    const visible = bounds();
+    const extent = wrapper.scrollWidth - wrapper.clientWidth;
+    const container = wrapper.getBoundingClientRect();
+    wrapper.scrollLeft = 0;
+    const first = headers[0].getBoundingClientRect();
+    const reachedStart = Math.abs(wrapper.scrollLeft) <= 1 && first.left >= container.left - 2
+      && first.left < container.right;
+    wrapper.scrollLeft = wrapper.scrollWidth;
+    const last = headers[headers.length - 1].getBoundingClientRect();
+    const reachedEnd = extent > 2 && Math.abs(wrapper.scrollLeft - extent) <= 2
+      && last.right <= container.right + 2 && last.right > container.left;
+    wrapper.scrollLeft = 0;
+    return {...visible, extent, reachedStart, reachedEnd};
+  });
+  if (!audit.unobscured || !audit.reachedStart || !audit.reachedEnd) {
+    throw new Error('R14 observation visual access failed: ' + JSON.stringify(audit));
+  }
+  await locator.screenshot({path:shotPath, animations:'disabled'});
+  const afterCapture = await locator.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    const header = document.querySelector('header')?.getBoundingClientRect();
+    const nav = document.querySelector('[aria-label="移动端主导航"]')?.getBoundingClientRect();
+    return Boolean(header && nav && r.top >= Math.max(0, header.bottom) - 1
+      && r.bottom <= Math.min(innerHeight, nav.top) + 1);
+  });
+  if (!afterCapture) throw new Error('R14 screenshot moved observation behind fixed chrome');
+  return {...audit, afterCapture};
+}
+
 async function clickBottomTab(page, label) {
   const nav = page.locator('[aria-label="移动端主导航"]');
   await nav.getByText(label, { exact: true }).click();
@@ -509,16 +568,16 @@ async function main() {
   await coverage.getByText('1 / 0（仅样本内）', {exact:true}).waitFor({state:'visible', timeout:8000});
   await coverage.getByText(/A股：未知/).waitFor({state:'visible', timeout:8000});
   await coverage.getByText(/非真实市场数据/).waitFor({state:'visible', timeout:8000});
-  await coverage.screenshot({path:path.join(outDir,'02b_coverage_synthetic.png')});
-  screenshots.push({route:'/expert-radar#coverage',file:'02b_coverage_synthetic.png',scope:'LOCATOR_SCREENSHOT'});
+  const coverageVisual = await captureObservationWithoutChrome(coverage, path.join(outDir,'02b_coverage_synthetic.png'));
+  screenshots.push({route:'/expert-radar#coverage',file:'02b_coverage_synthetic.png',scope:'LOCATOR_VISUAL_ACCESS',visual:coverageVisual});
   await page.getByText('预测与复盘', {exact:true}).click();
   const prediction=page.getByTestId('prediction-observation');
   await prediction.getByText('0 / 1',{exact:true}).waitFor({state:'visible',timeout:8000});
   await prediction.getByText('UNAVAILABLE',{exact:true}).waitFor({state:'visible',timeout:8000});
   await prediction.getByText(/可评估数量未知/).waitFor({state:'visible',timeout:8000});
   await prediction.getByText('未知',{exact:true}).waitFor({state:'visible',timeout:8000});
-  await prediction.screenshot({path:path.join(outDir,'02c_prediction_synthetic.png')});
-  screenshots.push({route:'/expert-radar#prediction',file:'02c_prediction_synthetic.png',scope:'LOCATOR_SCREENSHOT'});
+  const predictionVisual = await captureObservationWithoutChrome(prediction, path.join(outDir,'02c_prediction_synthetic.png'));
+  screenshots.push({route:'/expert-radar#prediction',file:'02c_prediction_synthetic.png',scope:'LOCATOR_VISUAL_ACCESS',visual:predictionVisual});
 
   await clickBottomTab(page, '总览');
   await visit('/', '03_dashboard.png');
