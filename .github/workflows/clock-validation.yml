@@ -25,3 +25,8 @@ jobs:
           kotlinc -version
           kotlinc src/ExperimentClock.kt src/SystemClock.kt src/ClockContract.kt -include-runtime -d /tmp/clock-contract.jar
           java -jar /tmp/clock-contract.jar
+          KOTLIN_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v kotlinc)")")")"
+          COROUTINES="$KOTLIN_HOME/lib/kotlinx-coroutines-core-jvm.jar"
+          test -f "$COROUTINES"
+          kotlinc src/ExperimentClock.kt src/SystemClock.kt src/PausableTrainingSession.kt src/PauseContract.kt -cp "$COROUTINES" -include-runtime -d /tmp/pause-contract.jar
+          java -cp "/tmp/pause-contract.jar:$COROUTINES" fixture.PauseContractKt
