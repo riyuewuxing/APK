@@ -13,7 +13,7 @@ concurrency:
 jobs:
   svg:
     if: github.repository == 'riyuewuxing/APK' && github.ref == 'refs/heads/validation/knowledge-svg'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     defaults:
       run:
