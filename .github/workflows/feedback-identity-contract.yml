@@ -1,0 +1,29 @@
+name: Generic feedback identity verification
+on:
+  pull_request:
+    branches: [validation/neuroboost-t8-owner]
+    paths: ['feedback-probe/**', '.github/workflows/feedback-identity-contract.yml']
+permissions:
+  contents: read
+concurrency:
+  group: generic-feedback-identity
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile production feedback store and execute identity contracts
+        run: |
+          set -euo pipefail
+          kotlinc -version
+          KOTLIN_LIB="$(dirname "$(dirname "$(readlink -f "$(command -v kotlinc)")")")/lib"
+          COROUTINES="$KOTLIN_LIB/kotlinx-coroutines-core-jvm.jar"
+          test -f "$COROUTINES"
+          kotlinc feedback-probe/*.kt -cp "$COROUTINES" -include-runtime -d /tmp/feedback-contract.jar
+          java -cp "/tmp/feedback-contract.jar:$COROUTINES" com.neuroboost.data.FeedbackContractKt | tee /tmp/feedback-result.txt
+          test "$(grep -c '^FEEDBACK_CASE .* PASS$' /tmp/feedback-result.txt)" -eq 5
+          grep -Fx 'FEEDBACK_CONTRACT_RESULT 5 cases' /tmp/feedback-result.txt
