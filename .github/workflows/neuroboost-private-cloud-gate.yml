@@ -58,6 +58,11 @@ jobs:
           if [[ ! -d "$ANDROID_HOME/platforms/android-36" ]]; then
             sdkmanager 'platforms;android-36'
           fi
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
       - name: Verify approved inputs before source access
         id: prepare
         env:
@@ -70,11 +75,6 @@ jobs:
           BUILD_ROOT: '${{ steps.prepare.outputs.root }}'
           SOURCE_READ_TOKEN: '${{ secrets.NEUROBOOST_SOURCE_READ_TOKEN }}'
         run: bash .github/neuroboost-cloud/fetch_source.sh
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
       - name: Execute private full gate with suppressed raw output
         id: execute
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
