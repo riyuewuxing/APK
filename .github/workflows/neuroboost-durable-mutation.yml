@@ -1,0 +1,29 @@
+name: Durable mutation commit boundary
+on:
+  pull_request:
+    branches: [validation/neuroboost-profile-hydration]
+    paths: ['durable-mutation-probe/**', '.github/workflows/neuroboost-durable-mutation.yml']
+permissions:
+  contents: read
+jobs:
+  durable-mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile exact production helper and JUnit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          KOTLIN_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v kotlinc)")")")"
+          COROUTINES="$KOTLIN_HOME/lib/kotlinx-coroutines-core-jvm.jar"
+          test -f "$COROUTINES"
+          curl --fail --silent --show-error --retry 2 --max-time 45 https://repo.maven.apache.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar -o /tmp/junit-4.13.2.jar
+          curl --fail --silent --show-error --retry 2 --max-time 45 https://repo.maven.apache.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar -o /tmp/hamcrest-core-1.3.jar
+          CP="$COROUTINES:/tmp/junit-4.13.2.jar:/tmp/hamcrest-core-1.3.jar"
+          kotlinc durable-mutation-probe/*.kt -cp "$CP" -include-runtime -d /tmp/durable-mutation.jar
+          java -cp "/tmp/durable-mutation.jar:$CP" org.junit.runner.JUnitCore com.neuroboost.ui.DurableMutationGateTest | tee /tmp/profile-results.txt
+          grep -Fx 'OK (5 tests)' /tmp/profile-results.txt
+          echo 'DURABLE_MUTATION_CONTRACT_PASS 5/5'
