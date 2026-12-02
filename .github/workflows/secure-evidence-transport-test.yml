@@ -1,0 +1,24 @@
+name: Synthetic encrypted evidence transport contract
+on:
+  pull_request:
+    branches: [validation/neuroboost-t8-full-gate-rehearsal]
+    paths: ['.github/neuroboost-cloud/**', '.github/workflows/neuroboost-private-cloud-gate.yml', '.github/workflows/secure-evidence-transport-test.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic-transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install public tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age python3-yaml
+      - name: Verify shell syntax and exercise only synthetic inputs
+        run: |
+          set -euo pipefail
+          for file in .github/neuroboost-cloud/*.sh; do bash -n "$file"; done
+          /usr/bin/python3 -B .github/neuroboost-cloud/test_transport.py
