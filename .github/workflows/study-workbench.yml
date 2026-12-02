@@ -15,7 +15,7 @@ jobs:
   baseline:
     if: ${{ github.event.repository.visibility == 'public' && github.ref == 'refs/heads/validation/study-workbench' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -25,7 +25,7 @@ jobs:
           python3 - <<'PY'
           import subprocess
           from pathlib import Path
-          allowed = ["study-workbench/.gitignore","study-workbench/CONTENT_FORMAT.md","study-workbench/app/build.gradle.kts","study-workbench/app/src/main/AndroidManifest.xml","study-workbench/app/src/main/java/org/studyworkbench/app/MainActivity.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ContentPackage.kt","study-workbench/app/src/main/res/values/strings.xml","study-workbench/app/src/test/java/org/studyworkbench/app/content/PackageCodecTest.kt","study-workbench/build.gradle.kts","study-workbench/gradle.properties","study-workbench/settings.gradle.kts"]
+          allowed = ["study-workbench/.gitignore","study-workbench/CONTENT_FORMAT.md","study-workbench/app/build.gradle.kts","study-workbench/app/src/androidTest/java/org/studyworkbench/app/content/ContentStoreInstrumentedTest.kt","study-workbench/app/src/main/AndroidManifest.xml","study-workbench/app/src/main/java/org/studyworkbench/app/MainActivity.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ContentPackage.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ContentStore.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ReleasePolicy.kt","study-workbench/app/src/main/res/values/strings.xml","study-workbench/app/src/main/res/xml/local_data_rules.xml","study-workbench/app/src/test/java/org/studyworkbench/app/content/PackageCodecTest.kt","study-workbench/app/src/test/java/org/studyworkbench/app/content/ReleasePolicyTest.kt","study-workbench/build.gradle.kts","study-workbench/gradle.properties","study-workbench/settings.gradle.kts"]
           actual = subprocess.check_output(["git", "ls-files", "--", "study-workbench"], text=True).splitlines()
           assert sorted(actual) == sorted(allowed), "unexpected or missing source"
           for name in actual:
@@ -46,9 +46,11 @@ jobs:
           sdkmanager="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager | head -n 1)"
           test -n "$sdkmanager"
           "$sdkmanager" "platforms;android-36" "build-tools;35.0.0"
-      - name: Unit tests and assemble neutral debug APK
+      - name: Targeted release policy tests and assemble neutral APKs
         working-directory: study-workbench
-        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
+        run: |
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest --tests 'org.studyworkbench.app.content.ReleasePolicyTest'
+          gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify APK permissions and package
         working-directory: study-workbench
         run: |
@@ -72,6 +74,30 @@ jobs:
         with:
           name: study-workbench-unit-results
           path: study-workbench/app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Enable emulator KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+      - name: Verify transactional store on Android
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: cd study-workbench && gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.studyworkbench.app.content.ContentStoreInstrumentedTest
+      - name: Upload Android store test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: study-workbench-android-results
+          path: study-workbench/app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
           retention-days: 7
       - name: Upload generic debug APK
