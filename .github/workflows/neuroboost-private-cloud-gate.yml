@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmed:
-        description: 'I reviewed the exact source SHA, protected environment and evidence recipient'
+        description: 'I reviewed both exact SHAs, protected environment and evidence recipient'
         type: boolean
         required: true
         default: false
@@ -30,7 +30,7 @@ jobs:
       - name: Reject unapproved or unprotected execution
         run: |
           set -euo pipefail
-          [[ "$REPOSITORY" == riyuewuxing/APK && "$REF" == refs/heads/main && "$PROTECTED" == true &&
+          [[ "$REPOSITORY" == riyuewuxing/APK && "$REF" == refs/heads/neuroboost/secure-cloud-gate && "$PROTECTED" == true &&
              "$ACTOR" == "$OWNER" && "$TRIGGERING_ACTOR" == "$OWNER" &&
              "$EVENT" == workflow_dispatch && "$EXPECTED" == true && "$ATTEMPT" == 1 ]] ||
              { echo 'GATE_REFUSED authorization_or_branch'; exit 1; }
@@ -67,6 +67,7 @@ jobs:
         id: prepare
         env:
           SOURCE_SHA: '${{ vars.NEUROBOOST_SOURCE_SHA }}'
+          APPROVED_WORKFLOW_SHA: '${{ vars.NEUROBOOST_PUBLIC_GATE_SHA }}'
           EVIDENCE_RECIPIENT: '${{ vars.NEUROBOOST_EVIDENCE_RECIPIENT }}'
         run: bash .github/neuroboost-cloud/prepare.sh
       - name: Fetch exact private commit without persistent credentials

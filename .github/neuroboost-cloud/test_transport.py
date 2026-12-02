@@ -21,6 +21,7 @@ class TransportTest(unittest.TestCase):
         self.env["GITHUB_RUN_ID"] = "1"
         self.env["GITHUB_RUN_ATTEMPT"] = "1"
         self.env["GITHUB_SHA"] = "b" * 40
+        self.env["APPROVED_WORKFLOW_SHA"] = "b" * 40
         self.env["SOURCE_SHA"] = "a" * 40
         self.env["RUNNER_DEBUG"] = "0"
         self.env["ANDROID_HOME"] = str(self.root / "sdk")
@@ -56,6 +57,7 @@ class TransportTest(unittest.TestCase):
     def test_prepare_and_no_token_refusal(self):
         self.assertNotEqual(0, self.run_shell("prepare.sh", RUNNER_DEBUG="1").returncode)
         self.assertNotEqual(0, self.run_shell("prepare.sh", SOURCE_SHA="bad").returncode)
+        self.assertNotEqual(0, self.run_shell("prepare.sh", APPROVED_WORKFLOW_SHA="c" * 40).returncode)
         self.assertNotEqual(0, self.run_shell("prepare.sh", EVIDENCE_RECIPIENT="bad").returncode)
         root = self.prepared()
         self.assertEqual("a" * 40, (root / "diagnostic/requested-sha.txt").read_text().strip())
@@ -159,6 +161,12 @@ printf 'JUNIT_EVIDENCE_PASS cases=3\\n' > "$2/stage-evidence.fixture/instrumenta
         self.assertEqual({"contents": "read"}, wf["permissions"])
         jobs = wf["jobs"]
         self.assertEqual("authorize", jobs["build"]["needs"])
+        guard = jobs["authorize"]["steps"][0]["run"]
+        self.assertIn("refs/heads/neuroboost/secure-cloud-gate", guard)
+        self.assertNotIn("refs/heads/main", guard)
+        self.assertIn('"$PROTECTED" == true', guard)
+        prepare = next(step for step in jobs["build"]["steps"] if step.get("id") == "prepare")
+        self.assertEqual("${{ vars.NEUROBOOST_PUBLIC_GATE_SHA }}", prepare["env"]["APPROVED_WORKFLOW_SHA"])
         self.assertEqual("neuroboost-private-build", jobs["build"]["environment"])
         steps = jobs["build"]["steps"]
         token_steps = [s for s in steps if "SOURCE_READ_TOKEN" in s.get("env", {})]
