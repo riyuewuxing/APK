@@ -1,0 +1,68 @@
+name: Synthetic full build gate rehearsal
+on:
+  pull_request:
+    branches: [validation/neuroboost-t8-junit-evidence]
+    paths: ['ci/**', 'app/**', '.github/workflows/full-gate-rehearsal.yml']
+permissions:
+  contents: read
+concurrency:
+  group: synthetic-full-gate-rehearsal
+  cancel-in-progress: true
+jobs:
+  synthetic-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Syntax and authorization guard on synthetic public inputs only
+        run: |
+          set -euo pipefail
+          bash -n ci/run_authorized_cloud_gate.sh
+          if bash ci/run_authorized_cloud_gate.sh "$(git rev-parse HEAD)" "$RUNNER_TEMP"; then
+            echo "Expected rejection without acknowledgement"; exit 1
+          fi
+      - name: Enable KVM permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Rehearse exact gate on entirely synthetic public app
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash -c 'set -euo pipefail; NEUROBOOST_PRIVATE_BUILD_APPROVED=1 bash ci/run_authorized_cloud_gate.sh "$(git rev-parse HEAD)" "$RUNNER_TEMP" | sed "s/FULL_APP_BUILD_AND_TEST_PASS/SYNTHETIC_GATE_REHEARSAL_PASS/g"'
+      - name: Verify sanitized synthetic gate evidence
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, os
+          roots=list(pathlib.Path(os.environ['RUNNER_TEMP']).glob('stage-evidence.*'))
+          assert len(roots)==1
+          p=roots[0]
+          assert (p/'result.txt').read_text().strip()=='FULL_APP_BUILD_AND_TEST_PASS'
+          assert (p/'unit_reports.log').read_text().strip()=='JUNIT_EVIDENCE_PASS cases=2'
+          assert (p/'instrumentation_reports.log').read_text().strip()=='JUNIT_EVIDENCE_PASS cases=2'
+          assert (p/'debug-apk.sha256').stat().st_size>64
+          assert (p/'test-apk.sha256').stat().st_size>64
+          assert (p/'emulator-api.txt').read_text().strip()=='35'
+          print('SYNTHETIC_GATE_EVIDENCE 2 JVM + 2 instrumentation; both APK digests checked; API35')
+          PY
+      - name: Diagnose synthetic phase failure without exposing environment or keys
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import pathlib, os
+          for p in pathlib.Path(os.environ['RUNNER_TEMP']).glob('stage-evidence.*/*.exit'):
+              print(p.name, p.read_text().strip())
+          PY
