@@ -1,0 +1,124 @@
+name: NeuroBoost authorized private-source cloud gate
+on:
+  workflow_dispatch:
+    inputs:
+      confirmed:
+        description: 'I reviewed the exact source SHA, protected environment and evidence recipient'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: neuroboost-private-cloud-gate
+  cancel-in-progress: false
+jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      EXPECTED: '${{ inputs.confirmed }}'
+      REPOSITORY: '${{ github.repository }}'
+      REF: '${{ github.ref }}'
+      PROTECTED: '${{ github.ref_protected }}'
+      ACTOR: '${{ github.actor }}'
+      TRIGGERING_ACTOR: '${{ github.triggering_actor }}'
+      OWNER: '${{ github.repository_owner }}'
+      EVENT: '${{ github.event_name }}'
+      ATTEMPT: '${{ github.run_attempt }}'
+    steps:
+      - name: Reject unapproved or unprotected execution
+        run: |
+          set -euo pipefail
+          [[ "$REPOSITORY" == riyuewuxing/APK && "$REF" == refs/heads/main && "$PROTECTED" == true &&
+             "$ACTOR" == "$OWNER" && "$TRIGGERING_ACTOR" == "$OWNER" &&
+             "$EVENT" == workflow_dispatch && "$EXPECTED" == true && "$ATTEMPT" == 1 ]] ||
+             { echo 'GATE_REFUSED authorization_or_branch'; exit 1; }
+  build:
+    needs: authorize
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    environment: neuroboost-private-build
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/neuroboost-cloud
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install public encryption tool before source access
+        run: |
+          set -euo pipefail
+          if ! command -v age >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends age
+          fi
+          if [[ ! -d "$ANDROID_HOME/platforms/android-36" ]]; then
+            sdkmanager 'platforms;android-36'
+          fi
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify approved inputs before source access
+        id: prepare
+        env:
+          SOURCE_SHA: '${{ vars.NEUROBOOST_SOURCE_SHA }}'
+          EVIDENCE_RECIPIENT: '${{ vars.NEUROBOOST_EVIDENCE_RECIPIENT }}'
+        run: bash .github/neuroboost-cloud/prepare.sh
+      - name: Fetch exact private commit without persistent credentials
+        id: fetch
+        env:
+          BUILD_ROOT: '${{ steps.prepare.outputs.root }}'
+          SOURCE_READ_TOKEN: '${{ secrets.NEUROBOOST_SOURCE_READ_TOKEN }}'
+        run: bash .github/neuroboost-cloud/fetch_source.sh
+      - name: Execute private full gate with suppressed raw output
+        id: execute
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          BUILD_ROOT: '${{ steps.prepare.outputs.root }}'
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash "$GITHUB_WORKSPACE/.github/neuroboost-cloud/run_gate.sh"
+      - name: Encrypt allowlisted diagnostics even after failure
+        id: seal
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          BUILD_ROOT: '${{ steps.prepare.outputs.root }}'
+          EVIDENCE_RECIPIENT: '${{ vars.NEUROBOOST_EVIDENCE_RECIPIENT }}'
+        run: bash .github/neuroboost-cloud/seal.sh
+      - name: Upload ciphertext only
+        id: upload
+        if: always() && steps.seal.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: neuroboost-encrypted-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: '${{ steps.prepare.outputs.encrypted }}'
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - name: Emit validated aggregate counts only
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          BUILD_ROOT: '${{ steps.prepare.outputs.root }}'
+          EXECUTION_OUTCOME: '${{ steps.execute.outcome }}'
+          SEAL_OUTCOME: '${{ steps.seal.outcome }}'
+          UPLOAD_OUTCOME: '${{ steps.upload.outcome }}'
+        run: bash .github/neuroboost-cloud/status.sh
+      - name: Remove disposable private checkout and diagnostics
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          BUILD_ROOT: '${{ steps.prepare.outputs.root }}'
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_ROOT" == "$RUNNER_TEMP"/neuroboost-cloud.* && ! -L "$BUILD_ROOT" &&
+             "$(dirname "$BUILD_ROOT")" == "$RUNNER_TEMP" ]]
+          rm -rf -- "$BUILD_ROOT"
