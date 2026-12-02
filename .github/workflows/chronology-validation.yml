@@ -1,0 +1,24 @@
+name: Generic stable record chronology
+on:
+  pull_request:
+    branches: [validation/neuroboost-storage-base]
+    paths: ['chronology-probe/**', '.github/workflows/chronology-validation.yml']
+permissions:
+  contents: read
+concurrency:
+  group: generic-record-chronology
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile generic helper and run synthetic ordering contracts
+        run: |
+          set -euo pipefail
+          kotlinc -version
+          kotlinc chronology-probe/*.kt -include-runtime -d /tmp/chronology-contract.jar
+          java -jar /tmp/chronology-contract.jar
