@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +86,14 @@ private fun Workbench() {
     var notice by remember { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf("reading") }
+    var selectedExercise by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedRelease by rememberSaveable { mutableStateOf<Int?>(null) }
+    var archivedPackage by remember { mutableStateOf<ContentPackage?>(null) }
+    var history by remember { mutableStateOf<List<PracticeAttempt>>(emptyList()) }
+    var practiceLoadError by remember { mutableStateOf("") }
+    var historyNotice by remember { mutableStateOf("") }
+    var historyLoading by remember { mutableStateOf(false) }
     // Keep only the transient picker result across recreation; no persistent provider grant.
     var pendingUri by rememberSaveable { mutableStateOf<String?>(null) }
     val busy = !loaded || pendingUri != null
@@ -112,6 +121,8 @@ private fun Workbench() {
             }
             active = result.second
             selected = null
+            selectedExercise = null
+            selectedRelease = null
             search = ""
             notice = when (result.first) {
                 InstallStatus.INSTALLED -> "资料已校验并保存。"
@@ -122,10 +133,56 @@ private fun Workbench() {
         catch (e: Exception) { notice = message(e) }
         pendingUri = null
     }
+    LaunchedEffect(loaded, selectedRelease, active?.releaseNumber) {
+        archivedPackage = null
+        practiceLoadError = ""
+        val release = selectedRelease
+        if (loaded && release != null && release != active?.releaseNumber) {
+            try {
+                archivedPackage = withContext(Dispatchers.IO) { ContentStore(context).use { it.archived(release) } }
+                if (archivedPackage == null) practiceLoadError = "找不到历史版本。"
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { practiceLoadError = "无法读取历史版本。" }
+        }
+    }
+    LaunchedEffect(loaded, tab, selectedExercise, active?.releaseNumber) {
+        if (loaded && tab == "history" && selectedExercise == null) {
+            historyLoading = true
+            historyNotice = ""
+            try { history = withContext(Dispatchers.IO) { ContentStore(context).use { it.practiceHistory() } } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { historyNotice = "历史记录读取失败，请重新打开。" }
+            finally { historyLoading = false }
+        }
+    }
     val doc = active?.documents?.firstOrNull { it.id == selected }
-    BackHandler(enabled = doc != null) { selected = null }
+    val practicePackage = if (selectedRelease == active?.releaseNumber) active else archivedPackage?.takeIf { it.releaseNumber == selectedRelease }
+    val exercise = practicePackage?.exercises?.firstOrNull { it.id == selectedExercise && it.partition == "practice" }
+    fun closePractice() { selectedExercise = null; selectedRelease = null; practiceLoadError = "" }
+    fun openPractice(release: Int, id: String) { selected = null; selectedRelease = release; selectedExercise = id }
+    BackHandler(enabled = doc != null || selectedExercise != null || tab != "reading") {
+        when {
+            selectedExercise != null -> closePractice()
+            doc != null -> selected = null
+            else -> tab = "reading"
+        }
+    }
     Scaffold { insets ->
-        if (doc != null) {
+        if (selectedExercise != null) {
+            val pkg = practicePackage
+            if (pkg != null && exercise != null) {
+                androidx.compose.runtime.key(pkg.releaseNumber, exercise.id, exercise.revision) {
+                    PracticeScreen(pkg.collectionId, pkg.releaseNumber, exercise,
+                        archived = pkg.releaseNumber != active?.releaseNumber,
+                        modifier = Modifier.fillMaxSize().padding(insets), onBack = { closePractice() })
+                }
+            } else {
+                Column(Modifier.fillMaxSize().padding(insets).padding(20.dp)) {
+                    OutlinedButton(onClick = { closePractice() }) { Text("返回") }
+                    Text(if (practiceLoadError.isNotBlank()) practiceLoadError else if (pkg != null) "该题不可用。" else "正在读取题目版本…")
+                }
+            }
+        } else if (doc != null) {
             val scroll = rememberScrollState()
             LaunchedEffect(doc.id) { scroll.scrollTo(0) }
             Column(
@@ -151,8 +208,11 @@ private fun Workbench() {
                 search.isBlank() || it.title.contains(search, ignoreCase = true) ||
                     it.section.contains(search, ignoreCase = true)
             }
+            val practices = current?.exercises.orEmpty().filter {
+                it.partition == "practice" && (search.isBlank() || it.title.contains(search, true) || it.domain.contains(search, true))
+            }
             LazyColumn(
-                Modifier.fillMaxSize().padding(insets).padding(horizontal = 20.dp),
+                Modifier.fillMaxSize().padding(insets).padding(horizontal = 20.dp).testTag("home-list"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -168,22 +228,61 @@ private fun Workbench() {
                         if (current != null) {
                             Text("版本 ${current.releaseNumber} · ${current.curriculumVersion}")
                             Text("资料 ${current.documents.size} 篇 · 练习 ${current.exercises.count { it.partition == "practice" }} 道")
-                            Text("练习功能将在后续版本启用。")
-                            OutlinedTextField(value = search, onValueChange = { search = it },
-                                label = { Text("搜索标题或分类") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            Text("资料库", style = MaterialTheme.typography.titleLarge)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = { tab = "reading"; search = "" }, enabled = tab != "reading", modifier = Modifier.testTag("tab-reading")) { Text("阅读") }
+                                OutlinedButton(onClick = { tab = "practice"; search = "" }, enabled = tab != "practice", modifier = Modifier.testTag("tab-practice")) { Text("练习") }
+                                OutlinedButton(onClick = { tab = "history"; search = "" }, enabled = tab != "history", modifier = Modifier.testTag("tab-history")) { Text("历史") }
+                            }
+                            if (tab != "history") OutlinedTextField(value = search, onValueChange = { search = it },
+                                label = { Text(if (tab == "reading") "搜索标题或分类" else "搜索题名或领域") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Text(when(tab) { "practice" -> "独立练习"; "history" -> "练习记录"; else -> "资料库" }, style = MaterialTheme.typography.titleLarge)
                         }
                     }
                 }
-                items(visible, key = { it.id }) { item ->
-                    Card(modifier = Modifier.fillMaxWidth().clickable { selected = item.id }) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(item.title, style = MaterialTheme.typography.titleMedium)
-                            Text("${item.section} · ${item.statusLabel}", style = MaterialTheme.typography.bodySmall)
+                when (tab) {
+                    "reading" -> {
+                        items(visible, key = { it.id }) { item ->
+                            Card(modifier = Modifier.fillMaxWidth().clickable { selected = item.id }) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(item.title, style = MaterialTheme.typography.titleMedium)
+                                    Text("${item.section} · ${item.statusLabel}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        if (current != null && visible.isEmpty()) item { Text("没有匹配资料。") }
+                    }
+                    "practice" -> {
+                        items(practices, key = { it.id }) { item ->
+                            Card(modifier = Modifier.fillMaxWidth().testTag("practice-${item.id}").clickable {
+                                current?.let { openPractice(it.releaseNumber, item.id) }
+                            }) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(item.title, style = MaterialTheme.typography.titleMedium)
+                                    Text("${item.domain} · 难度 ${item.difficulty}/5", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        if (current != null && practices.isEmpty()) item { Text("没有匹配练习。") }
+                    }
+                    "history" -> {
+                        if (historyLoading) item { Text("正在读取记录…") }
+                        else if (historyNotice.isNotBlank()) item { Text(historyNotice) }
+                        else {
+                            items(history, key = { "${it.key.releaseNumber}:${it.key.exerciseId}" }) { attempt ->
+                                Card(Modifier.fillMaxWidth().testTag("history-${attempt.key.releaseNumber}-${attempt.key.exerciseId}").clickable {
+                                    openPractice(attempt.key.releaseNumber, attempt.key.exerciseId)
+                                }) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(attempt.title, style = MaterialTheme.typography.titleMedium)
+                                        Text("版本 ${attempt.key.releaseNumber} · 修订 ${attempt.key.revision}", style = MaterialTheme.typography.bodySmall)
+                                        Text(if (attempt.solutionSeen) "已阅读参考解答" else "已保存初答")
+                                    }
+                                }
+                            }
+                            if (current != null && history.isEmpty()) item { Text("还没有练习记录。") }
                         }
                     }
                 }
-                if (current != null && visible.isEmpty()) item { Text("没有匹配资料。") }
                 item { Text("资料和历史版本保存在应用本地。", Modifier.padding(vertical = 20.dp), style = MaterialTheme.typography.bodySmall) }
             }
         }

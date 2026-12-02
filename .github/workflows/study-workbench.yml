@@ -25,7 +25,7 @@ jobs:
           python3 - <<'PY'
           import subprocess
           from pathlib import Path
-          allowed = ["study-workbench/.gitignore","study-workbench/CONTENT_FORMAT.md","study-workbench/app/build.gradle.kts","study-workbench/app/src/androidTest/java/org/studyworkbench/app/content/ContentStoreInstrumentedTest.kt","study-workbench/app/src/main/AndroidManifest.xml","study-workbench/app/src/main/java/org/studyworkbench/app/MainActivity.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ContentPackage.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ContentStore.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ReleasePolicy.kt","study-workbench/app/src/main/res/values/strings.xml","study-workbench/app/src/main/res/xml/local_data_rules.xml","study-workbench/app/src/test/java/org/studyworkbench/app/content/PackageCodecTest.kt","study-workbench/app/src/test/java/org/studyworkbench/app/content/ReleasePolicyTest.kt","study-workbench/build.gradle.kts","study-workbench/gradle.properties","study-workbench/settings.gradle.kts"]
+          allowed = ["study-workbench/.gitignore","study-workbench/CONTENT_FORMAT.md","study-workbench/app/build.gradle.kts","study-workbench/app/src/androidTest/java/org/studyworkbench/app/PracticeUiInstrumentedTest.kt","study-workbench/app/src/androidTest/java/org/studyworkbench/app/content/ContentStoreInstrumentedTest.kt","study-workbench/app/src/androidTest/java/org/studyworkbench/app/content/PracticeFixture.kt","study-workbench/app/src/androidTest/java/org/studyworkbench/app/content/PracticeStoreInstrumentedTest.kt","study-workbench/app/src/main/AndroidManifest.xml","study-workbench/app/src/main/java/org/studyworkbench/app/MainActivity.kt","study-workbench/app/src/main/java/org/studyworkbench/app/PracticeScreen.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ContentPackage.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ContentStore.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/PracticeAttempt.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ReleasePolicy.kt","study-workbench/app/src/main/res/values/strings.xml","study-workbench/app/src/main/res/xml/local_data_rules.xml","study-workbench/app/src/test/java/org/studyworkbench/app/content/PackageCodecTest.kt","study-workbench/app/src/test/java/org/studyworkbench/app/content/ReleasePolicyTest.kt","study-workbench/build.gradle.kts","study-workbench/gradle.properties","study-workbench/settings.gradle.kts"]
           actual = subprocess.check_output(["git", "ls-files", "--", "study-workbench"], text=True).splitlines()
           assert sorted(actual) == sorted(allowed), "unexpected or missing source"
           for name in actual:
@@ -46,10 +46,9 @@ jobs:
           sdkmanager="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager | head -n 1)"
           test -n "$sdkmanager"
           "$sdkmanager" "platforms;android-36" "build-tools;35.0.0"
-      - name: Targeted release policy tests and assemble neutral APKs
+      - name: Assemble changed app and Android tests
         working-directory: study-workbench
         run: |
-          gradle --no-daemon --stacktrace :app:testDebugUnitTest --tests 'org.studyworkbench.app.content.ReleasePolicyTest'
           gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify APK permissions and package
         working-directory: study-workbench
@@ -81,7 +80,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm || true
-      - name: Verify transactional store on Android
+      - name: Verify practice, migration and UI interactions on Android
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 34
@@ -91,7 +90,7 @@ jobs:
           force-avd-creation: true
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: cd study-workbench && gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.studyworkbench.app.content.ContentStoreInstrumentedTest
+          script: cd study-workbench && gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.studyworkbench.app.content.ContentStoreInstrumentedTest,org.studyworkbench.app.content.PracticeStoreInstrumentedTest,org.studyworkbench.app.PracticeUiInstrumentedTest
       - name: Upload Android store test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

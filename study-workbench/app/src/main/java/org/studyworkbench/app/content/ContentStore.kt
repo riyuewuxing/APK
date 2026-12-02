@@ -11,7 +11,7 @@ import java.io.ByteArrayOutputStream
  * Android CursorWindow limits. No external paths, networking, or automatic backup.
  */
 class ContentStore(context: Context, name: String = "offline-content.db") :
-    SQLiteOpenHelper(context.applicationContext, name, null, 1) {
+    SQLiteOpenHelper(context.applicationContext, name, null, 2) {
     companion object { private const val CHUNK_SIZE = 128 * 1024 }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -22,12 +22,131 @@ class ContentStore(context: Context, name: String = "offline-content.db") :
         db.execSQL("CREATE TABLE release_index (release_number INTEGER PRIMARY KEY, collection_id TEXT NOT NULL, digest TEXT NOT NULL, byte_count INTEGER NOT NULL CHECK(byte_count > 0))")
         db.execSQL("CREATE TABLE release_chunk (release_number INTEGER NOT NULL REFERENCES release_index(release_number), chunk_index INTEGER NOT NULL CHECK(chunk_index >= 0), bytes BLOB NOT NULL, PRIMARY KEY(release_number, chunk_index))")
         db.execSQL("CREATE TABLE active_release (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), release_number INTEGER NOT NULL REFERENCES release_index(release_number))")
+        createAttempts(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Never discard local content when a schema migration is missing.
-        throw StoreRejected(StoreIssue.DAMAGED_STORE)
+        if (oldVersion == 1 && newVersion == 2) createAttempts(db)
+        else throw StoreRejected(StoreIssue.DAMAGED_STORE)
     }
+
+    private fun createAttempts(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE practice_attempt (release_number INTEGER NOT NULL REFERENCES release_index(release_number), exercise_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), initial_answer TEXT NOT NULL, submitted_at INTEGER NOT NULL, hints_seen INTEGER NOT NULL DEFAULT 0 CHECK(hints_seen >= 0), solution_seen INTEGER NOT NULL DEFAULT 0 CHECK(solution_seen IN (0,1)), PRIMARY KEY(release_number, exercise_id))")
+    }
+
+    fun attempt(key: PracticeKey): PracticeAttempt? {
+        val db = readableDatabase
+        db.beginTransaction()
+        try {
+            val exercise = requireExercise(db, key)
+            val result = readAttempt(db, key, exercise)
+            db.setTransactionSuccessful()
+            return result
+        } finally { db.endTransaction() }
+    }
+
+    fun submit(key: PracticeKey, answer: String): PracticeAttempt {
+        if (answer.isBlank() || answer.length > PracticeAttempt.MAX_ANSWER_CHARS || answer.indexOf(0.toChar()) >= 0)
+            throw PracticeRejected(PracticeIssue.INVALID_ANSWER)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val exercise = requireExercise(db, key)
+            val existing = readAttempt(db, key, exercise)
+            if (existing != null) {
+                // Identical retries after recreation are safe; an initial answer cannot be rewritten.
+                if (existing.initialAnswer != answer) throw PracticeRejected(PracticeIssue.ALREADY_SUBMITTED)
+                db.setTransactionSuccessful()
+                return existing
+            }
+            if (activeNumber(db) != key.releaseNumber) throw PracticeRejected(PracticeIssue.ARCHIVED)
+            db.insertOrThrow("practice_attempt", null, ContentValues().apply {
+                put("release_number", key.releaseNumber)
+                put("exercise_id", key.exerciseId)
+                put("revision", key.revision)
+                put("initial_answer", answer)
+                put("submitted_at", System.currentTimeMillis())
+            })
+            val result = readAttempt(db, key, exercise) ?: throw StoreRejected(StoreIssue.DAMAGED_STORE)
+            db.setTransactionSuccessful()
+            return result
+        } finally { db.endTransaction() }
+    }
+
+    fun revealHint(key: PracticeKey): PracticeAttempt = updateExposure(key, false)
+    fun revealSolution(key: PracticeKey): PracticeAttempt = updateExposure(key, true)
+
+    private fun updateExposure(key: PracticeKey, solution: Boolean): PracticeAttempt {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val exercise = requireExercise(db, key)
+            val old = readAttempt(db, key, exercise) ?: throw PracticeRejected(PracticeIssue.INITIAL_REQUIRED)
+            if (!solution && old.solutionSeen) {
+                db.setTransactionSuccessful()
+                return old
+            }
+            val next = if (solution) old.copy(solutionSeen = true)
+                else old.copy(hintsSeen = minOf(old.hintsSeen + 1, exercise.hints.size))
+            val count = db.update("practice_attempt", ContentValues().apply {
+                put("hints_seen", next.hintsSeen)
+                put("solution_seen", if (next.solutionSeen) 1 else 0)
+            }, "release_number=? AND exercise_id=? AND revision=?",
+                arrayOf(key.releaseNumber.toString(), key.exerciseId, key.revision.toString()))
+            if (count != 1) throw StoreRejected(StoreIssue.DAMAGED_STORE)
+            db.setTransactionSuccessful()
+            return next
+        } finally { db.endTransaction() }
+    }
+
+    fun practiceHistory(): List<PracticeAttempt> {
+        val db = readableDatabase
+        db.beginTransaction()
+        try {
+            val keys = db.rawQuery("SELECT release_number, exercise_id, revision FROM practice_attempt ORDER BY submitted_at DESC, release_number DESC, exercise_id", null).use { c ->
+                buildList { while (c.moveToNext()) add(Triple(c.getInt(0), c.getString(1), c.getInt(2))) }
+            }
+            // Decode each release once, not once per attempt.
+            val releases = indexes(db).associateBy { it.number }
+            val cache = mutableMapOf<Int, ContentPackage>()
+            val result = keys.map { (number, id, revision) ->
+                val pkg = cache.getOrPut(number) {
+                    read(db, releases[number] ?: throw StoreRejected(StoreIssue.DAMAGED_STORE))
+                }
+                val key = PracticeKey(pkg.collectionId, number, id, revision)
+                val exercise = pkg.exercises.singleOrNull { it.id == id && it.revision == revision && it.partition == "practice" }
+                    ?: throw StoreRejected(StoreIssue.DAMAGED_STORE)
+                readAttempt(db, key, exercise) ?: throw StoreRejected(StoreIssue.DAMAGED_STORE)
+            }
+            db.setTransactionSuccessful()
+            return result
+        } finally { db.endTransaction() }
+    }
+
+    private fun requireExercise(db: SQLiteDatabase, key: PracticeKey): Exercise {
+        val index = indexes(db).singleOrNull { it.number == key.releaseNumber && it.collectionId == key.collectionId }
+            ?: throw PracticeRejected(PracticeIssue.INVALID_REFERENCE)
+        val exercise = read(db, index).exercises.singleOrNull { it.id == key.exerciseId && it.revision == key.revision }
+            ?: throw PracticeRejected(PracticeIssue.INVALID_REFERENCE)
+        if (exercise.partition != "practice") throw PracticeRejected(PracticeIssue.ASSESSMENT_LOCKED)
+        return exercise
+    }
+
+    private fun readAttempt(db: SQLiteDatabase, key: PracticeKey, exercise: Exercise): PracticeAttempt? =
+        db.rawQuery("SELECT revision,initial_answer,submitted_at,hints_seen,solution_seen FROM practice_attempt WHERE release_number=? AND exercise_id=?",
+            arrayOf(key.releaseNumber.toString(), key.exerciseId)).use { c ->
+            if (!c.moveToFirst()) null
+            else {
+                val answer = c.getString(1)
+                val hints = c.getInt(3)
+                val solution = c.getInt(4)
+                if (c.getInt(0) != key.revision || answer.isBlank() || answer.length > PracticeAttempt.MAX_ANSWER_CHARS ||
+                    hints !in 0..exercise.hints.size || solution !in 0..1)
+                    throw StoreRejected(StoreIssue.DAMAGED_STORE)
+                PracticeAttempt(key, exercise.title, answer, c.getLong(2), hints, solution == 1)
+            }
+        }
+
 
     fun install(input: ByteArray): InstallStatus {
         val bytes = input.copyOf()
