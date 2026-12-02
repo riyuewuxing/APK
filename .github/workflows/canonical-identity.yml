@@ -1,0 +1,25 @@
+name: NeuroBoost canonical identity regression
+on:
+  pull_request:
+    branches: [validation/neuroboost-t8-owner]
+    paths: ['identity-probe/**', '.github/workflows/canonical-identity.yml']
+permissions:
+  contents: read
+concurrency:
+  group: neuroboost-canonical-identity
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile identical production identity helper and check changed contract
+        run: |
+          set -euo pipefail
+          kotlinc identity-probe/*.kt -include-runtime -d /tmp/identity-contract.jar
+          java -jar /tmp/identity-contract.jar | tee /tmp/identity-result.txt
+          test "$(grep -c '^IDENTITY_CASE .* PASS$' /tmp/identity-result.txt)" -eq 4
+          grep -Fx 'IDENTITY_CONTRACT_RESULT 4 cases' /tmp/identity-result.txt
