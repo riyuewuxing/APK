@@ -1,0 +1,45 @@
+name: Root navigation contract
+on:
+  pull_request:
+    branches: [validation/neuroboost-product-ui-shell]
+    paths:
+      - 'android-probe/app/src/main/java/com/neuroboost/ui/navigation/RootRoutePolicy.kt'
+      - 'android-probe/app/src/androidTest/java/fixture/androidprobe/RootNavigationContractTest.kt'
+      - '.github/workflows/neuroboost-root-navigation.yml'
+permissions:
+  contents: read
+jobs:
+  root-navigation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run only changed navigation contract
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: cd android-probe && bash gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fixture.androidprobe.RootNavigationContractTest
+      - name: Check exact instrumented results
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          expected = {'waitForHydrationThenRouteUsingLoadedProfile', 'completionAndResetRemoveObsoleteRootHistory', 'completedProfilePreservesRestoredDetailAndBackStack'}
+          cases = [c for p in Path('android-probe/app/build/outputs/androidTest-results/connected').rglob('*.xml') for c in ET.parse(p).getroot().iter('testcase')]
+          assert len(cases) == 3, len(cases)
+          assert {c.get('name') for c in cases} == expected
+          assert all(c.get('classname') == 'fixture.androidprobe.RootNavigationContractTest' and all(c.find(k) is None for k in ('failure', 'error', 'skipped')) for c in cases)
+          print('ROOT_NAVIGATION_CONTRACT_PASS 3/3')
+          PY
