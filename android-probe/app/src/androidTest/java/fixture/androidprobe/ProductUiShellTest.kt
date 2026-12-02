@@ -11,7 +11,8 @@ class ProductUiShellTest {
 
     @Test fun realLevelSelectorChangesDisplayedValue() {
         rule.onNodeWithText("Example level 2").assertExists()
-        rule.onNode(hasSetProgressAction()).performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
         rule.onNodeWithText("Example level 4").assertExists()
     }
 
