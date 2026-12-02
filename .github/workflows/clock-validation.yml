@@ -3,6 +3,7 @@ on:
   pull_request:
     branches:
       - validation/neuroboost-clock-base
+    paths: ['src/**', '.github/workflows/clock-validation.yml']
   workflow_dispatch:
 permissions:
   contents: read
