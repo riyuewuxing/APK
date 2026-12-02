@@ -83,13 +83,9 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
-            cd study-workbench
-            gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.studyworkbench.app.content.PracticeStoreInstrumentedTest,org.studyworkbench.app.PracticeUiInstrumentedTest
-            mkdir -p verification/screenshots
-            for name in initial solution review; do
-              adb pull "/data/local/tmp/fixture-practice-${name}.png" "verification/screenshots/${name}.png"
-              test -s "verification/screenshots/${name}.png"
-            done
+            gradle -p study-workbench --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.studyworkbench.app.content.PracticeStoreInstrumentedTest,org.studyworkbench.app.PracticeUiInstrumentedTest
+            mkdir -p study-workbench/verification/screenshots
+            for name in initial solution review; do adb pull "/data/local/tmp/fixture-practice-${name}.png" "study-workbench/verification/screenshots/${name}.png" && test -s "study-workbench/verification/screenshots/${name}.png" || exit 1; done
       - name: Upload Android store test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
