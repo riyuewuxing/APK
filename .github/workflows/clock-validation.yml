@@ -1,8 +1,8 @@
 name: Isolated Kotlin clock validation
 on:
-  push:
+  pull_request:
     branches:
-      - validation/neuroboost-clock
+      - validation/neuroboost-clock-base
   workflow_dispatch:
 permissions:
   contents: read
