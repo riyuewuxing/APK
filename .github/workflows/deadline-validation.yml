@@ -1,0 +1,25 @@
+name: Generic monotonic deadline validation
+on:
+  pull_request:
+    branches: [validation/neuroboost-storage-base]
+    paths: ['deadline-probe/**', '.github/workflows/deadline-validation.yml']
+permissions:
+  contents: read
+concurrency:
+  group: generic-monotonic-deadline
+  cancel-in-progress: true
+jobs:
+  deadline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile exact generic deadline helper and run synthetic contracts
+        run: |
+          set -euo pipefail
+          command -v kotlinc
+          kotlinc -version
+          kotlinc deadline-probe/MonotonicDeadline.kt deadline-probe/DeadlineContract.kt -include-runtime -d /tmp/deadline-contract.jar
+          java -jar /tmp/deadline-contract.jar
