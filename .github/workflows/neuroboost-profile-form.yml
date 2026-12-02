@@ -1,0 +1,41 @@
+name: Actual profile form accessibility
+on:
+  pull_request:
+    branches: [validation/neuroboost-product-ui-shell]
+    paths: ['android-probe/app/src/main/java/com/neuroboost/ui/screens/ProfileSetupStep.kt', 'android-probe/app/src/androidTest/java/fixture/androidprobe/ProfileFormContractTest.kt', '.github/workflows/neuroboost-profile-form.yml']
+permissions:
+  contents: read
+jobs:
+  profile-form:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test actual profile form and retrieve synthetic screenshots
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash android-probe/profile-form-evidence.sh
+      - name: Upload synthetic profile form screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: profile-form-not-full-app
+          path: android-probe/profile-form-evidence/
+          if-no-files-found: error
+          retention-days: 3
