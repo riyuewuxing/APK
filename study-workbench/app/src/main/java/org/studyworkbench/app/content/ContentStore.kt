@@ -11,7 +11,7 @@ import java.io.ByteArrayOutputStream
  * Android CursorWindow limits. No external paths, networking, or automatic backup.
  */
 class ContentStore(context: Context, name: String = "offline-content.db") :
-    SQLiteOpenHelper(context.applicationContext, name, null, 2) {
+    SQLiteOpenHelper(context.applicationContext, name, null, 3) {
     companion object { private const val CHUNK_SIZE = 128 * 1024 }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -23,16 +23,69 @@ class ContentStore(context: Context, name: String = "offline-content.db") :
         db.execSQL("CREATE TABLE release_chunk (release_number INTEGER NOT NULL REFERENCES release_index(release_number), chunk_index INTEGER NOT NULL CHECK(chunk_index >= 0), bytes BLOB NOT NULL, PRIMARY KEY(release_number, chunk_index))")
         db.execSQL("CREATE TABLE active_release (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), release_number INTEGER NOT NULL REFERENCES release_index(release_number))")
         createAttempts(db)
+        createReviews(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion == 1 && newVersion == 2) createAttempts(db)
-        else throw StoreRejected(StoreIssue.DAMAGED_STORE)
+        if (newVersion != 3 || oldVersion !in 1..2) throw StoreRejected(StoreIssue.DAMAGED_STORE)
+        if (oldVersion == 1) createAttempts(db)
+        createReviews(db)
     }
 
     private fun createAttempts(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE practice_attempt (release_number INTEGER NOT NULL REFERENCES release_index(release_number), exercise_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), initial_answer TEXT NOT NULL, submitted_at INTEGER NOT NULL, hints_seen INTEGER NOT NULL DEFAULT 0 CHECK(hints_seen >= 0), solution_seen INTEGER NOT NULL DEFAULT 0 CHECK(solution_seen IN (0,1)), PRIMARY KEY(release_number, exercise_id))")
     }
+
+    private fun createReviews(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE practice_review (release_number INTEGER NOT NULL, exercise_id TEXT NOT NULL, outcome TEXT NOT NULL CHECK(outcome IN ('COMPLETE','PARTIAL','UNRESOLVED')), revised_answer TEXT NOT NULL, reflection TEXT NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY(release_number,exercise_id), FOREIGN KEY(release_number,exercise_id) REFERENCES practice_attempt(release_number,exercise_id))")
+    }
+
+    fun saveReview(key: PracticeKey, outcome: ReviewOutcome, revised: String, reflection: String): PracticeAttempt {
+        if (revised.length > PracticeAttempt.MAX_ANSWER_CHARS || reflection.length > PracticeReview.MAX_REFLECTION_CHARS ||
+            reflection.isBlank() || revised.indexOf(0.toChar()) >= 0 || reflection.indexOf(0.toChar()) >= 0)
+            throw PracticeRejected(PracticeIssue.INVALID_REVIEW)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val exercise = requireExercise(db, key)
+            val attempt = readAttempt(db, key, exercise) ?: throw PracticeRejected(PracticeIssue.INITIAL_REQUIRED)
+            if (!attempt.solutionSeen) throw PracticeRejected(PracticeIssue.SOLUTION_REQUIRED)
+            val old = attempt.review
+            if (old != null) {
+                if (old.outcome != outcome || old.revisedAnswer != revised || old.reflection != reflection)
+                    throw PracticeRejected(PracticeIssue.REVIEW_ALREADY_SAVED)
+                db.setTransactionSuccessful()
+                return attempt
+            }
+            db.insertOrThrow("practice_review", null, ContentValues().apply {
+                put("release_number", key.releaseNumber)
+                put("exercise_id", key.exerciseId)
+                put("outcome", outcome.name)
+                put("revised_answer", revised)
+                put("reflection", reflection)
+                put("saved_at", System.currentTimeMillis())
+            })
+            val result = readAttempt(db, key, exercise) ?: throw StoreRejected(StoreIssue.DAMAGED_STORE)
+            if (result.review == null) throw StoreRejected(StoreIssue.DAMAGED_STORE)
+            db.setTransactionSuccessful()
+            return result
+        } finally { db.endTransaction() }
+    }
+
+    private fun readReview(db: SQLiteDatabase, key: PracticeKey): PracticeReview? =
+        db.rawQuery("SELECT outcome,revised_answer,reflection,saved_at FROM practice_review WHERE release_number=? AND exercise_id=?",
+            arrayOf(key.releaseNumber.toString(), key.exerciseId)).use { c ->
+            if (!c.moveToFirst()) null else {
+                val outcome = try { ReviewOutcome.valueOf(c.getString(0)) }
+                    catch (_: IllegalArgumentException) { throw StoreRejected(StoreIssue.DAMAGED_STORE) }
+                val revised = c.getString(1)
+                val reflection = c.getString(2)
+                if (revised.length > PracticeAttempt.MAX_ANSWER_CHARS || reflection.isBlank() ||
+                    reflection.length > PracticeReview.MAX_REFLECTION_CHARS)
+                    throw StoreRejected(StoreIssue.DAMAGED_STORE)
+                PracticeReview(outcome, revised, reflection, c.getLong(3))
+            }
+        }
 
     fun attempt(key: PracticeKey): PracticeAttempt? {
         val db = readableDatabase
@@ -143,7 +196,9 @@ class ContentStore(context: Context, name: String = "offline-content.db") :
                 if (c.getInt(0) != key.revision || answer.isBlank() || answer.length > PracticeAttempt.MAX_ANSWER_CHARS ||
                     hints !in 0..exercise.hints.size || solution !in 0..1)
                     throw StoreRejected(StoreIssue.DAMAGED_STORE)
-                PracticeAttempt(key, exercise.title, answer, c.getLong(2), hints, solution == 1)
+                val review = readReview(db, key)
+                if (review != null && solution != 1) throw StoreRejected(StoreIssue.DAMAGED_STORE)
+                PracticeAttempt(key, exercise.title, answer, c.getLong(2), hints, solution == 1, review)
             }
         }
 

@@ -77,6 +77,7 @@ class PracticeStoreInstrumentedTest {
     @Test fun migrateVersionOneWithoutLosingContent() {
         store.install(practiceFixture())
         // Construct the old schema from the unchanged content tables; no real user data involved.
+        store.writableDatabase.execSQL("DROP TABLE practice_review")
         store.writableDatabase.execSQL("DROP TABLE practice_attempt")
         store.writableDatabase.version=1
         reopen()
@@ -85,7 +86,36 @@ class PracticeStoreInstrumentedTest {
         store.submit(key,"After migration")
         reopen()
         assertEquals("After migration",store.attempt(key)!!.initialAnswer)
-        assertEquals(2,store.writableDatabase.version)
+        assertEquals(3,store.writableDatabase.version)
+    }
+    @Test fun reviewRequiresSolutionAndPreservesInitial() {
+        store.install(practiceFixture())
+        reject(PracticeIssue.INITIAL_REQUIRED) { store.saveReview(key,ReviewOutcome.PARTIAL,"New","Reason") }
+        val initial=store.submit(key,"Original")
+        reject(PracticeIssue.SOLUTION_REQUIRED) { store.saveReview(key,ReviewOutcome.PARTIAL,"New","Reason") }
+        store.revealSolution(key)
+        reject(PracticeIssue.INVALID_REVIEW) { store.saveReview(key,ReviewOutcome.PARTIAL,"New"," ") }
+        val saved=store.saveReview(key,ReviewOutcome.PARTIAL,"New","Reason")
+        assertEquals(saved,store.saveReview(key,ReviewOutcome.PARTIAL,"New","Reason"))
+        reject(PracticeIssue.REVIEW_ALREADY_SAVED) { store.saveReview(key,ReviewOutcome.COMPLETE,"New","Reason") }
+        reopen()
+        val restored=store.attempt(key)!!
+        assertEquals(initial.initialAnswer,restored.initialAnswer)
+        assertEquals("New",restored.review!!.revisedAnswer)
+        assertEquals("Reason",restored.review!!.reflection)
+        assertEquals(ReviewOutcome.PARTIAL,restored.review!!.outcome)
+        assertEquals(restored,store.practiceHistory().single())
+    }
+    @Test fun versionTwoUpgradeRetainsAttempt() {
+        store.install(practiceFixture())
+        store.submit(key,"Original")
+        val before=store.revealSolution(key)
+        store.writableDatabase.execSQL("DROP TABLE practice_review")
+        store.writableDatabase.version=2
+        reopen()
+        assertEquals(before,store.attempt(key))
+        assertEquals(ReviewOutcome.COMPLETE,store.saveReview(key,ReviewOutcome.COMPLETE,"","Checked").review!!.outcome)
+        assertEquals(3,store.writableDatabase.version)
     }
     @Test fun transactionFailureDoesNotUnlockSolution() {
         store.install(practiceFixture())

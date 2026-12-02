@@ -32,6 +32,19 @@ class PracticeUiInstrumentedTest {
         if (ownsFixture) context.deleteDatabase("offline-content.db")
     }
 
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        check(name in setOf("fixture-practice-initial.png","fixture-practice-solution.png","fixture-practice-review.png"))
+        // Use the disposable emulator's shell storage so results survive test APK uninstall.
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand("screencap -p /data/local/tmp/$name")
+        ).use { it.readBytes() }
+        val header=android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand("cat /data/local/tmp/$name")
+        ).use { it.readBytes() }
+        check(header.size > 1000 && header.take(8).map { it.toInt() and 255 } == listOf(137,80,78,71,13,10,26,10))
+    }
     private fun waitFor(tag: String) {
         compose.waitUntil(15000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     }
@@ -48,6 +61,7 @@ class PracticeUiInstrumentedTest {
         compose.onNodeWithTag("solution-explanation").assertDoesNotExist()
         compose.onNodeWithTag("reveal-hint").assertDoesNotExist()
         compose.onNodeWithTag("reveal-solution").assertDoesNotExist()
+        capture("fixture-practice-initial.png")
         compose.onNodeWithTag("initial-answer").performScrollTo().performTextInput("Synthetic independent answer")
         compose.onNodeWithTag("submit-initial").performScrollTo().performClick()
         waitFor("saved-answer")
@@ -59,8 +73,17 @@ class PracticeUiInstrumentedTest {
         compose.onNodeWithTag("reveal-solution").performScrollTo().performClick()
         waitFor("solution-explanation")
         compose.onNodeWithTag("solution-result").performScrollTo().assertTextEquals("Sample result 1")
+        capture("fixture-practice-solution.png")
+        compose.onNodeWithTag("review-outcome-PARTIAL").performScrollTo().performClick()
+        compose.onNodeWithTag("revised-answer").performScrollTo().performTextInput("Revised sample")
+        compose.onNodeWithTag("reflection-answer").performScrollTo().performTextInput("Checked both tokens")
+        compose.onNodeWithTag("save-review").performScrollTo().performClick()
+        waitFor("saved-reflection")
+        compose.onNodeWithTag("saved-reflection").performScrollTo().assertTextEquals("Checked both tokens")
+        capture("fixture-practice-review.png")
         scenario!!.recreate()
-        waitFor("solution-result")
+        waitFor("saved-reflection")
+        compose.onNodeWithTag("saved-reflection").performScrollTo().assertTextEquals("Checked both tokens")
         compose.onNodeWithTag("saved-answer").performScrollTo().assertTextEquals("Synthetic independent answer")
         // Re-launch the activity and access the persisted record through history.
         scenario!!.close()
@@ -69,7 +92,8 @@ class PracticeUiInstrumentedTest {
         tapHome("tab-history")
         waitFor("history-1-q-a")
         tapHome("history-1-q-a")
-        waitFor("solution-explanation")
+        waitFor("saved-reflection")
+        compose.onNodeWithTag("saved-reflection").performScrollTo().assertTextEquals("Checked both tokens")
         compose.onNodeWithTag("saved-answer").performScrollTo().assertTextEquals("Synthetic independent answer")
     }
     @Test fun assessmentNotInPracticeList() {

@@ -33,6 +33,9 @@ internal fun practiceMessage(e: Exception): String = when ((e as? PracticeReject
     PracticeIssue.INITIAL_REQUIRED -> "请先保存独立初答。"
     PracticeIssue.ASSESSMENT_LOCKED -> "该题不属于当前练习范围。"
     PracticeIssue.ARCHIVED -> "旧版本仅供历史回顾。"
+    PracticeIssue.SOLUTION_REQUIRED -> "请先阅读参考解答。"
+    PracticeIssue.INVALID_REVIEW -> "请写下有效复盘，检查文本长度。"
+    PracticeIssue.REVIEW_ALREADY_SAVED -> "本次复盘已保存，不可覆盖。"
     null -> "无法读取或保存练习记录，请重试。"
 }
 
@@ -51,11 +54,15 @@ internal fun PracticeScreen(
     var busy by remember(key) { mutableStateOf(false) }
     var notice by remember(key) { mutableStateOf("") }
     var draft by rememberSaveable(packageId, release, exercise.id, exercise.revision) { mutableStateOf("") }
+    var revisedDraft by rememberSaveable(packageId, release, exercise.id, exercise.revision) { mutableStateOf("") }
+    var reflectionDraft by rememberSaveable(packageId, release, exercise.id, exercise.revision) { mutableStateOf("") }
+    var outcomeName by rememberSaveable(packageId, release, exercise.id, exercise.revision) { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
     suspend fun refresh() {
         attempt = withContext(Dispatchers.IO) { ContentStore(context).use { it.attempt(key) } }
         loaded = true
         if (attempt != null) draft = ""
+        if (attempt?.review != null) { revisedDraft = ""; reflectionDraft = ""; outcomeName = null }
     }
     LaunchedEffect(key) {
         try { refresh() }
@@ -70,6 +77,7 @@ internal fun PracticeScreen(
             try {
                 attempt = withContext(Dispatchers.IO) { ContentStore(context).use(action) }
                 draft = ""
+                if (attempt?.review != null) { revisedDraft = ""; reflectionDraft = ""; outcomeName = null }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 notice = practiceMessage(e)
@@ -134,6 +142,50 @@ internal fun PracticeScreen(
                     exercise.solution.pitfalls.forEach { SelectionContainer { Text("• $it") } }
                 }
                 Text("来源 · ${exercise.source}", style = MaterialTheme.typography.bodySmall)
+                Text("复盘与修订", style = MaterialTheme.typography.titleLarge)
+                val review = saved.review
+                if (review == null) {
+                    Text("保留原始初答。根据实际求解和参考解答，记录你的修订或仍未解决之处。以下为自我记录，不是自动评分。")
+                    ReviewOutcome.entries.forEach { option ->
+                        val label = when (option) {
+                            ReviewOutcome.COMPLETE -> "我认为已完成所求"
+                            ReviewOutcome.PARTIAL -> "我认为部分完成"
+                            ReviewOutcome.UNRESOLVED -> "我认为尚未完成"
+                        }
+                        OutlinedButton(enabled = !busy, onClick = { outcomeName = option.name },
+                            modifier = Modifier.fillMaxWidth().testTag("review-outcome-${option.name}")) {
+                            Text(if (outcomeName == option.name) "✓ $label" else label)
+                        }
+                    }
+                    OutlinedTextField(value = revisedDraft,
+                        onValueChange = { if (it.length <= PracticeAttempt.MAX_ANSWER_CHARS) revisedDraft = it },
+                        modifier = Modifier.fillMaxWidth().testTag("revised-answer"), minLines = 3,
+                        label = { Text("修订解答（若无改动可留空）") }, enabled = !busy)
+                    OutlinedTextField(value = reflectionDraft,
+                        onValueChange = { if (it.length <= PracticeReview.MAX_REFLECTION_CHARS) reflectionDraft = it },
+                        modifier = Modifier.fillMaxWidth().testTag("reflection-answer"), minLines = 3,
+                        label = { Text("具体复盘：为什么成立、哪里需要修改") }, enabled = !busy)
+                    Text("保存本次复盘后保留为历史记录，不覆盖初答。", style = MaterialTheme.typography.bodySmall)
+                    Button(enabled = !busy && outcomeName != null && reflectionDraft.isNotBlank(),
+                        modifier = Modifier.testTag("save-review"), onClick = {
+                            val outcome = ReviewOutcome.valueOf(outcomeName ?: return@Button)
+                            val revised = revisedDraft
+                            val reflection = reflectionDraft
+                            act { it.saveReview(key, outcome, revised, reflection) }
+                        }) { Text("保存复盘") }
+                } else {
+                    Text(when(review.outcome) {
+                        ReviewOutcome.COMPLETE -> "自评：已完成所求"
+                        ReviewOutcome.PARTIAL -> "自评：部分完成"
+                        ReviewOutcome.UNRESOLVED -> "自评：尚未完成"
+                    }, modifier = Modifier.testTag("saved-review-outcome"))
+                    if (review.revisedAnswer.isNotBlank()) {
+                        Text("修订解答", style = MaterialTheme.typography.titleMedium)
+                        SelectionContainer { Text(review.revisedAnswer, Modifier.testTag("saved-revised-answer")) }
+                    }
+                    Text("复盘记录", style = MaterialTheme.typography.titleMedium)
+                    SelectionContainer { Text(review.reflection, Modifier.testTag("saved-reflection")) }
+                }
             }
         }
     }

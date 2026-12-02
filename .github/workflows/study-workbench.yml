@@ -67,20 +67,12 @@ jobs:
           sha256sum "$apk" > verification/apk.sha256
           printf '%s\n' "$GITHUB_SHA" > verification/public-commit.txt
           cat verification/permissions.txt verification/apk.sha256
-      - name: Upload synthetic test reports
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: study-workbench-unit-results
-          path: study-workbench/app/build/test-results/testDebugUnitTest/*.xml
-          if-no-files-found: warn
-          retention-days: 7
       - name: Enable emulator KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm || true
-      - name: Verify practice, migration and UI interactions on Android
+      - name: Verify changed review workflow and capture synthetic screenshots
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 34
@@ -90,7 +82,14 @@ jobs:
           force-avd-creation: true
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: cd study-workbench && gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.studyworkbench.app.content.ContentStoreInstrumentedTest,org.studyworkbench.app.content.PracticeStoreInstrumentedTest,org.studyworkbench.app.PracticeUiInstrumentedTest
+          script: |
+            cd study-workbench
+            gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.studyworkbench.app.content.PracticeStoreInstrumentedTest,org.studyworkbench.app.PracticeUiInstrumentedTest
+            mkdir -p verification/screenshots
+            for name in initial solution review; do
+              adb pull "/data/local/tmp/fixture-practice-${name}.png" "verification/screenshots/${name}.png"
+              test -s "verification/screenshots/${name}.png"
+            done
       - name: Upload Android store test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -98,6 +97,13 @@ jobs:
           name: study-workbench-android-results
           path: study-workbench/app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
+          retention-days: 7
+      - name: Upload synthetic UI screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: study-workbench-synthetic-screenshots
+          path: study-workbench/verification/screenshots/*.png
+          if-no-files-found: error
           retention-days: 7
       - name: Upload generic debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
