@@ -1,2 +1,0 @@
-export { ExpertRadar } from './ExpertRadar';
-
