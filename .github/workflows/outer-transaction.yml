@@ -1,0 +1,50 @@
+name: Synthetic cross-DAO transaction
+on:
+  pull_request:
+    branches: [validation/neuroboost-t6-atomic-batch]
+    paths: ['android-probe/app/src/androidTest/java/fixture/androidprobe/SyntheticOuterTransactionContractTest.kt', '.github/workflows/outer-transaction.yml']
+permissions:
+  contents: read
+concurrency:
+  group: synthetic-cross-dao
+  cancel-in-progress: true
+jobs:
+  encrypted-storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable KVM permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build fixture and execute encrypted storage instrumentation
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: false
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: cd android-probe && chmod +x gradlew && ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fixture.androidprobe.SyntheticOuterTransactionContractTest
+      - name: Verify actual instrumentation report
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          files=list(pathlib.Path('android-probe/app/build/outputs/androidTest-results/connected').rglob('TEST-*.xml'))
+          assert files, 'Missing instrumentation report'
+          roots=[ET.parse(p).getroot() for p in files]
+          tests=[c for r in roots for c in r.iter('testcase') if c.get('classname','').endswith('SyntheticOuterTransactionContractTest')]
+          print('OUTER_TRANSACTION_RESULT', len(tests), 'cases')
+          assert {t.get('name') for t in tests} == {'failedOuterWriteRollsBackNestedDaoAndRetryCommits', 'secondFailedTransactionCannotErasePreviouslyCommittedEnvelope'}
+          assert not any(t.find('failure') is not None or t.find('error') is not None or t.find('skipped') is not None for t in tests)
+          PY
