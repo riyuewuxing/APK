@@ -1,0 +1,85 @@
+name: Offline study workbench validation
+on:
+  push:
+    branches:
+      - validation/study-workbench
+    paths:
+      - 'study-workbench/**'
+      - '.github/workflows/study-workbench.yml'
+permissions:
+  contents: read
+concurrency:
+  group: study-workbench-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  baseline:
+    if: ${{ github.event.repository.visibility == 'public' && github.ref == 'refs/heads/validation/study-workbench' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify exact generic source scope
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          allowed = ["study-workbench/.gitignore","study-workbench/CONTENT_FORMAT.md","study-workbench/app/build.gradle.kts","study-workbench/app/src/main/AndroidManifest.xml","study-workbench/app/src/main/java/org/studyworkbench/app/MainActivity.kt","study-workbench/app/src/main/java/org/studyworkbench/app/content/ContentPackage.kt","study-workbench/app/src/main/res/values/strings.xml","study-workbench/app/src/test/java/org/studyworkbench/app/content/PackageCodecTest.kt","study-workbench/build.gradle.kts","study-workbench/gradle.properties","study-workbench/settings.gradle.kts"]
+          actual = subprocess.check_output(["git", "ls-files", "--", "study-workbench"], text=True).splitlines()
+          assert sorted(actual) == sorted(allowed), "unexpected or missing source"
+          for name in actual:
+              p = Path(name)
+              assert p.is_file() and not p.is_symlink(), "nonregular source"
+          print("Generic source scope:", len(actual))
+          PY
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - name: Ensure Android SDK
+        run: |
+          sdkmanager="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          test -n "$sdkmanager"
+          "$sdkmanager" "platforms;android-36" "build-tools;35.0.0"
+      - name: Unit tests and assemble neutral debug APK
+        working-directory: study-workbench
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify APK permissions and package
+        working-directory: study-workbench
+        run: |
+          set -eu
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          mkdir -p verification
+          "${ANDROID_HOME}/build-tools/35.0.0/aapt" dump permissions "$apk" > verification/permissions.txt
+          "${ANDROID_HOME}/build-tools/35.0.0/aapt" dump badging "$apk" > verification/badging.txt
+          grep -q "package: name='org.studyworkbench.app'" verification/badging.txt
+          if grep -Eq 'android.permission.(INTERNET|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE)' verification/permissions.txt; then
+            echo "Forbidden permissions"
+            exit 1
+          fi
+          sha256sum "$apk" > verification/apk.sha256
+          printf '%s\n' "$GITHUB_SHA" > verification/public-commit.txt
+          cat verification/permissions.txt verification/apk.sha256
+      - name: Upload synthetic test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: study-workbench-unit-results
+          path: study-workbench/app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload generic debug APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: study-workbench-generic-debug
+          path: |
+            study-workbench/app/build/outputs/apk/debug/app-debug.apk
+            study-workbench/verification/
+          if-no-files-found: error
+          retention-days: 7
