@@ -8,10 +8,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/** Select the higher-contrast black/white text for an opaque accent badge. */
+internal fun levelBadgeContentColor(background: Color): Color {
+    val luminance = background.luminance()
+    val blackContrast = (luminance + 0.05f) / 0.05f
+    val whiteContrast = 1.05f / (luminance + 0.05f)
+    return if (blackContrast >= whiteContrast) Color.Black else Color.White
+}
 
 @Composable
 fun LevelSelector(
@@ -22,6 +31,7 @@ fun LevelSelector(
     customDescription: String? = null,
     maxLevel: Int = 10
 ) {
+    val badgeBackground = themeColor.copy(alpha = 1f)
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
@@ -45,14 +55,14 @@ fun LevelSelector(
                 )
                 Box(
                     modifier = Modifier
-                        .background(themeColor, RoundedCornerShape(8.dp))
+                        .background(badgeBackground, RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "等级 $currentLevel / $maxLevel",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = levelBadgeContentColor(badgeBackground)
                     )
                 }
             }
