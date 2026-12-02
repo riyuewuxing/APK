@@ -1,0 +1,44 @@
+name: NeuroBoost real public UI shell
+on:
+  pull_request:
+    branches: [validation/neuroboost-t8-ui]
+    paths: ['android-probe/**', '.github/workflows/product-ui-shell.yml']
+permissions:
+  contents: read
+concurrency:
+  group: neuroboost-product-ui-shell
+  cancel-in-progress: true
+jobs:
+  ui-shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compile actual allowlisted UI, run emulator, capture screenshots
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash android-probe/ui-shell-evidence.sh
+      - name: Upload public preview evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: neuroboost-ui-shell-not-full-app
+          path: android-probe/ui-shell-evidence/
+          if-no-files-found: error
+          retention-days: 3

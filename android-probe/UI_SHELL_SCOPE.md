@@ -1,0 +1,1 @@
+Public build of nine reviewed, byte-identical generic presentation blobs from fixed product candidate. No training engines, scoring, private database, personal data, signing keys, or private repository checkout. Demo host and data are invented. Screenshots and instrumentation only certify the shell, never the full APK.
