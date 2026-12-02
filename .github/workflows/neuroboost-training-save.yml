@@ -1,0 +1,29 @@
+name: Training save outcome
+on:
+  pull_request:
+    branches: [validation/neuroboost-durable-mutation]
+    paths: ['training-save-probe/**', '.github/workflows/neuroboost-training-save.yml']
+permissions:
+  contents: read
+jobs:
+  training-save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile exact production helper and JUnit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          KOTLIN_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v kotlinc)")")")"
+          COROUTINES="$KOTLIN_HOME/lib/kotlinx-coroutines-core-jvm.jar"
+          test -f "$COROUTINES"
+          curl --fail --silent --show-error --retry 2 --max-time 45 https://repo.maven.apache.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar -o /tmp/junit-4.13.2.jar
+          curl --fail --silent --show-error --retry 2 --max-time 45 https://repo.maven.apache.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar -o /tmp/hamcrest-core-1.3.jar
+          CP="$COROUTINES:/tmp/junit-4.13.2.jar:/tmp/hamcrest-core-1.3.jar"
+          kotlinc training-save-probe/*.kt -cp "$CP" -include-runtime -d /tmp/training-save.jar
+          java -cp "/tmp/training-save.jar:$CP" org.junit.runner.JUnitCore com.neuroboost.ui.TrainingResultSaveTest | tee /tmp/profile-results.txt
+          grep -Fx 'OK (3 tests)' /tmp/profile-results.txt
+          echo 'TRAINING_SAVE_OUTCOME_PASS 3/3'
