@@ -1,0 +1,69 @@
+name: Knowledge SVG isolated public projection
+on:
+  push:
+    branches: [validation/knowledge-svg]
+    paths:
+      - 'knowledge-svg-validation/**'
+      - '.github/workflows/knowledge-svg-validation.yml'
+permissions:
+  contents: read
+concurrency:
+  group: knowledge-svg-validation
+  cancel-in-progress: false
+jobs:
+  svg:
+    if: github.repository == 'riyuewuxing/APK' && github.ref == 'refs/heads/validation/knowledge-svg'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: knowledge-svg-validation
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: knowledge-svg-validation
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Run exact generic figure primitive tests
+        timeout-minutes: 2
+        run: python -m unittest -v test_figure_core.py
+      - name: Install pinned Chromium and CJK fonts
+        timeout-minutes: 6
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: Render approved SVG-only fixtures in both themes
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python render_fixture.py --fixture fixtures.json --out evidence
+          python - <<'PY'
+          import csv, hashlib, json, pathlib
+          root=pathlib.Path("evidence")
+          rows=list(csv.DictReader((root/"render_manifest.csv").open()))
+          expected=json.loads(pathlib.Path("fixtures.json").read_text())
+          assert {r["concept_id"] for r in rows} == set(expected)
+          assert len(rows)==len(expected)
+          for r in rows:
+              assert r["svg_sha256"] == hashlib.sha256(expected[r["concept_id"]]["svg"].encode()).hexdigest()
+              assert r["light_render"] == r["dark_render"] == "RENDERED"
+              assert not any(r[k] for k in ("static_flags","light_outside","light_overlap","dark_outside","dark_overlap"))
+          pngs=sorted(root.glob("*.png"))
+          assert len(pngs)==2*len(rows)
+          (root/"png_sha256.json").write_text(json.dumps({p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in pngs},indent=2))
+          print("PUBLIC_PROJECTION_RENDER_PASS: figures="+str(len(rows))+" pngs="+str(len(pngs))+"; official private gates NOT_RUN")
+          for row in rows:
+              print(row["concept_id"], row["svg_sha256"])
+          PY
+      - name: Upload public-only rendering evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: knowledge-svg-public-evidence
+          path: knowledge-svg-validation/evidence/
+          if-no-files-found: warn
+          retention-days: 7
