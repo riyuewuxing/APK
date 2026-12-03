@@ -23,11 +23,32 @@ function validSnapshotRows(rows: unknown): boolean {
     (r.leadingStock === null || (typeof r.leadingStock === 'string' && !/[<>{}\x00-\x1f\x7f]/.test(r.leadingStock))) &&
     Number.isFinite(r.changePercent) && Number.isFinite(r.amount) && r.amount >= 0);
 }
+function readBoardSnapshot<T>(path:string):T|undefined {
+  if (listPath(path)) {
+    try {
+      const raw = localStorage.getItem(cacheKey(path));
+      if (raw && raw.length <= 512 * 1024) {
+        const value = JSON.parse(raw);
+        if (Number.isFinite(value.retrievedAt) && value.retrievedAt > 0 &&
+            value.retrievedAt <= Date.now() && validSnapshotRows(value.rows)) {
+          receipts.set(path,{source:'snapshot',retrievedAt:value.retrievedAt});
+          return value.rows as T;
+        }
+      }
+    } catch { /* never return invalid cached data */ }
+  }
+  return undefined;
+}
 export async function loadMobileMarketRows<T>(
   direct: () => Promise<T>,
   workstation: () => Promise<T>,
   path = '',
 ): Promise<T> {
+  if (listPath(path) && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const cached = readBoardSnapshot<T>(path);
+    if(cached !== undefined)return cached;
+    throw new Error('设备未联网，尚无可用板块快照');
+  }
   try {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('设备未联网');
     const result = await direct();
@@ -51,19 +72,8 @@ export async function loadMobileMarketRows<T>(
       return result;
     }
   } catch (e) { failure = e; }
-  if (listPath(path)) {
-    try {
-      const raw = localStorage.getItem(cacheKey(path));
-      if (raw && raw.length <= 512 * 1024) {
-        const value = JSON.parse(raw);
-        if (Number.isFinite(value.retrievedAt) && value.retrievedAt > 0 &&
-            value.retrievedAt <= Date.now() && validSnapshotRows(value.rows)) {
-          receipts.set(path,{source:'snapshot',retrievedAt:value.retrievedAt});
-          return value.rows as T;
-        }
-      }
-    } catch { /* never return invalid cached data */ }
-  }
+  const cached = readBoardSnapshot<T>(path);
+  if(cached !== undefined)return cached;
   if (failure) throw failure;
   throw new Error('行情暂不可用：手机数据源及电脑行情均未返回有效数据');
 }
