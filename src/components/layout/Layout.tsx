@@ -41,7 +41,7 @@ export function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
   // 公共市场页面由各自的实际行情状态说明是否联网；电脑离线不是行情故障。
-  const independentMarketPage = isNativeApp() && ['/markets', '/heatmap', '/rankings', '/boards'].includes(location.pathname);
+  const independentMarketPage = isNativeApp() && (['/markets', '/heatmap', '/rankings', '/boards'].includes(location.pathname) || /^\/s\/[^/]+$/.test(location.pathname) || /^\/boards\/(?:industry|concept)\/[^/]+$/.test(location.pathname));
   const { preset } = useTheme();
   const activePreset = getThemePresetSpec(preset);
   const [governanceLock, setGovernanceLock] = useState<string>(
@@ -80,7 +80,7 @@ export function Layout() {
         <div className={styles.content}>
           {backendStatus.channel === 'offline' && independentMarketPage && (
             <div data-testid="market-workstation-status" role="status" style={{fontSize:'12px',color:'var(--text-tertiary)',marginBottom:'8px'}}>
-              电脑未连接 · 研究功能与成果同步受限；行情状态见市场页。
+              电脑未连接 · 研究功能与成果同步受限；行情状态以当前页面的来源及时间为准。
             </div>
           )}
           {backendStatus.channel === 'offline' && !independentMarketPage && (
@@ -89,7 +89,7 @@ export function Layout() {
                 <span>
                   桌面主机未在线（当前展示离线缓存快照 ·{' '}
                   {formatSnapshotTime(backendStatus.offlineSnapshotFetchedAt ?? undefined)} ·
-                  实时行情照常刷新）
+                  公共行情是否可用以各页面的数据来源为准）
                 </span>
               </div>
               <div className={styles.offlineBannerActions}>
