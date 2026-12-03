@@ -158,6 +158,11 @@ try{
   // isolated loopback-only mock for the research-sync regression.
   const mockToken='fixture-native-sync-token-0001';
   const researchKeys=['/api/research/FIXTURE_ID?asset_type=stock','/api/research/FIXTURE_ID?asset_type=fund'];
+  const outerKey='/api/market/global/overview?market=eu&sort_by=market_cap&limit=160';
+  const outerAt='2026-12-02 16:00:00';
+  const outerStocks=[{symbol:'FIXTURE:EU1',raw_code:'EU1',market:'eu',name:'合成欧股',en_name:'Synthetic EU',currency:'EUR',price:10,change_pct:1,volume:100,market_cap:1000,amount:100,sector_key:'fixture-sector',sector:'合成行业',industry:'合成行业'}];
+  const outerSector={board_code:'fixture-sector',name:'合成行业',change_pct:1,change_method:'equal_weighted',total_market_cap:1000,total_amount:100,rise_count:1,fall_count:0,flat_count:0,constituent_count:1,leading_stock_symbol:'FIXTURE:EU1',leading_stock_name:'合成欧股',leading_stock_pct:1};
+  const outerPayload={market:'eu',market_label:'欧股',currency:'EUR',status:'OK',as_of_bj:outerAt,session:{state:'CLOSED',label:'收盘',exchange_tz:'Europe/Berlin'},summary:{total_count:1,rise_count:1,fall_count:0,flat_count:0,total_amount:100,total_market_cap:1000,index_anchors:[]},sectors:[outerSector],sub_industries:[],stocks:outerStocks,stale:false,warnings:[],research_only:true,execution_allowed:false};
   const port=18502;
   let acceptedRequests=0;
   const bundleTime=Date.now()-3000;
@@ -172,8 +177,8 @@ try{
       acceptedRequests++;
       const replay=acceptedRequests>1;
       reply(200,{bundle_version:1,generated_at:new Date(bundleTime-(replay?60000:0)).toISOString(),backend_commit:null,
-        entry_count:2,skipped_count:0,research_only:true,execution_allowed:false,
-        entries:Object.fromEntries(researchKeys.map((k,i)=>[k,{synthetic:true,kind:i===0?'stock':'fund',revision:replay?'older':'newer'}]))});
+        entry_count:3,skipped_count:0,research_only:true,execution_allowed:false,
+        entries:{...Object.fromEntries(researchKeys.map((k,i)=>[k,{synthetic:true,kind:i===0?'stock':'fund',revision:replay?'older':'newer'}])),[outerKey]:outerPayload}});
       return;
     }
     reply(404,{detail:'not part of this synthetic test'});
@@ -192,7 +197,7 @@ try{
     await evaluate("(()=>{const c=document.querySelector('[data-testid=offline-sync-settings]');const b=[...c.querySelectorAll('button')].find(e=>e.innerText.trim()==='同步研究成果');if(!b)throw Error('sync control missing');b.click();return true})()");
     const saved=await wait(rowsExpr,x=>x?.length===2&&x.every(r=>r.synthetic&&r.scope===config.cacheScope),90000);
     if(acceptedRequests!==1)throw Error('Expected exactly one authorized bundle request');
-    await wait(statsExpr,x=>x.includes('已持久化 2 项')&&!x.includes('最近全量同步 无'),15000);
+    await wait(statsExpr,x=>x.includes('已持久化 3 项')&&!x.includes('最近全量同步 无'),15000);
     shot('research-sync-native');
     // Replay an older bundle through the real sync control, checking disk, not just memory.
     await evaluate("(()=>{const c=document.querySelector('[data-testid=offline-sync-settings]');const b=[...c.querySelectorAll('button')].find(e=>e.innerText.trim()==='同步研究成果');if(!b||b.disabled)throw Error('sync control not ready');b.click();return true})()");
@@ -210,11 +215,21 @@ try{
     await connect();
     await wait("navigator.onLine",x=>x===false,30000);
     await evaluate("location.assign('/settings?tab=mobile')");
-    await wait(statsExpr,x=>x.includes('已持久化 2 项'),30000);
+    await wait(statsExpr,x=>x.includes('已持久化 3 项'),30000);
     const restored=await wait(rowsExpr,x=>x?.length===2&&x.every(r=>r.synthetic&&r.scope===config.cacheScope),15000);
     if(JSON.stringify(restored)!==JSON.stringify(saved))throw Error('Research snapshot identity or timestamp changed after restart');
     const fontAfter=await wait("document.documentElement.style.getPropertyValue('--font-scale')",x=>x==='1.15',10000);
     shot('research-sync-native-restart');
+    // Newly fixed mismatch: a 500-limit market request must recover the exact
+    // 160-limit synchronized sample after the only workstation disappears.
+    await evaluate("location.assign('/heatmap')");
+    await click('[data-testid=markets-view-heatmap]');
+    await click('[data-testid=markets-selector-eu]');
+    const outerExpr="(()=>{const e=document.querySelector('[data-testid=outer-market-source]');const f=document.querySelector('[data-testid=market-chart-frame]');const c=f&&[...f.querySelectorAll('canvas')].find(c=>c.width>50&&c.height>50);let painted=false;if(c){const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=Math.max(4,Math.floor(d.length/5000/4)*4))if(d[i]){painted=true;break}}return {market:e?.dataset.market,stale:e?.dataset.stale,asOf:e?.dataset.asOf,label:e?.innerText,chart:f?.dataset.chartKey,painted}})()";
+    report.nativeOuterSynced=await wait(outerExpr,x=>x?.market==='eu'&&x.stale==='true'&&x.asOf===outerAt&&x.label.includes('160')&&x.label.includes('非实时')&&x.chart==='eu'&&x.painted,45000);
+    shot('outer-synced-offline-fixture');
+    await evaluate("location.assign('/settings?tab=mobile')");
+    await wait("Boolean(document.querySelector('[data-testid=offline-sync-settings]'))",Boolean,30000);
     // Clearing research must not touch an actual public cache fixture.
     await evaluate("localStorage.setItem("+JSON.stringify(boardFixtures[0][0])+","+JSON.stringify(JSON.stringify(boardFixtures[0][1]))+");true");
     await evaluate("(()=>{const c=document.querySelector('[data-testid=offline-sync-settings]');const b=[...c.querySelectorAll('button')].find(e=>e.innerText.trim()==='清除研究快照');if(!b)throw Error('clear control missing');b.click();return true})()");
