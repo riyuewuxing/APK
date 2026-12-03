@@ -233,10 +233,27 @@ export function MobileSyncCard() {
   }, [native, handleCheckAppRelease, handleCheckManifest]);
 
   const handleSaveAndTest = useCallback(
-    async (nextOverride?: { lanUrl: string; remoteUrl: string; deviceToken: string }) => {
-      const saved = saveMobileConnectionConfig(
-        nextOverride ?? { lanUrl, remoteUrl, deviceToken }
-      );
+    async (nextOverride?: {
+      lanUrl: string; remoteUrl: string; deviceToken: string;
+      lanUrls?: string[]; remoteUrls?: string[];
+    }) => {
+      const currentCfg = getMobileConnectionConfig();
+      // A simple re-test must not discard alternate IPs from the imported code.
+      // A new code replaces the entire candidate list; an edited address replaces its own list.
+      const target = nextOverride
+        ? { ...nextOverride, lanUrls: nextOverride.lanUrls ?? [], remoteUrls: nextOverride.remoteUrls ?? [] }
+        : {
+            lanUrl, remoteUrl, deviceToken,
+            lanUrls: lanUrl.trim() === currentCfg.lanUrl ? currentCfg.lanUrls : [],
+            remoteUrls: remoteUrl.trim() === currentCfg.remoteUrl ? currentCfg.remoteUrls : [],
+          };
+      let saved;
+      try {
+        saved = saveMobileConnectionConfig(target);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : '连接地址格式无效');
+        return;
+      }
       setLanUrl(saved.lanUrl);
       setRemoteUrl(saved.remoteUrl);
       setDeviceToken(saved.deviceToken);
@@ -483,9 +500,9 @@ export function MobileSyncCard() {
           </div>
 
           {!native && (
-            <button type="button" disabled={refreshingPairing} onClick={() => void handleRefreshDesktopPairing()}>
+            <Button size="sm" variant="secondary" icon={<RefreshCw size={14} />} disabled={refreshingPairing} onClick={() => void handleRefreshDesktopPairing()}>
               {refreshingPairing ? '刷新中…' : '刷新配对码'}
-            </button>
+            </Button>
           )}
           {!native && !desktopPairing && (
             <span className={styles.settingDesc}>
@@ -498,7 +515,7 @@ export function MobileSyncCard() {
               <div className={styles.settingInfo}>
                 <span className={styles.settingLabel}>电脑端配对凭证（局域网 / Tailscale）</span>
                 <span className={styles.settingDesc}>
-                  在 iQOO 13 App「设置 → 配对码」粘贴下方字符即可免手输连入 :8502 移动网关
+                  在手机 App「设置 → 配对码」粘贴下方字符即可连接 :{desktopPairing.mobile_port} 移动网关
                 </span>
               </div>
               <div className={styles.pairingMetaGrid}>
@@ -566,7 +583,7 @@ export function MobileSyncCard() {
               <div className={styles.mobileFormGrid}>
                 <div className={styles.mobileFieldGroup}>
                   <label className={styles.settingLabel} htmlFor="mobile-lan-url">
-                    局域网直连地址 (:8502)
+                    局域网直连地址（以配对码实际端口为准）
                   </label>
                   <input
                     id="mobile-lan-url"
