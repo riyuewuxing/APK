@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,7 +57,9 @@ internal fun FigureRenderer(block: ReaderBlock.Figure, modifier: Modifier = Modi
             muted = tokens.inkMuted.toCssHex()
         )
     }
-    val viewHolder = remember { FigureWebViewHolder() }
+    // A document/theme change gets its own view and completion state. A callback from the
+    // previous page must never clear (or leave stuck) the current document's placeholder.
+    val viewHolder = remember(document) { FigureWebViewHolder() }
     var pageLoaded by remember(document) { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxWidth().widthIn(max = 720.dp)) {
@@ -68,23 +71,25 @@ internal fun FigureRenderer(block: ReaderBlock.Figure, modifier: Modifier = Modi
             if (!pageLoaded) {
                 FigurePlaceholder(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)))
             }
-            AndroidView(
-                factory = { context ->
-                    FigureWebView(context, onPageLoaded = { pageLoaded = true })
-                        .also { viewHolder.view = it }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(12.dp))
-                    .semantics { contentDescription = block.altText },
-                update = { webView ->
-                    webView.contentDescription = block.altText
-                    if (webView.tag != document) {
-                        webView.tag = document
-                        webView.loadDataWithBaseURL(null, document, "text/html", "UTF-8", null)
+            key(document) {
+                AndroidView(
+                    factory = { context ->
+                        FigureWebView(context, onPageLoaded = { pageLoaded = true })
+                            .also { viewHolder.view = it }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(12.dp))
+                        .semantics { contentDescription = block.altText },
+                    update = { webView ->
+                        webView.contentDescription = block.altText
+                        if (webView.tag != document) {
+                            webView.tag = document
+                            webView.loadDataWithBaseURL(null, document, "text/html", "UTF-8", null)
+                        }
                     }
-                }
-            )
+                )
+            }
         }
         Text(block.caption, style = PhysicsTypography.Supporting, color = tokens.inkSecondary)
     }
@@ -128,7 +133,12 @@ private class FigureWebView(context: Context, private val onPageLoaded: () -> Un
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                onPageLoaded()
+                // onPageFinished alone does not guarantee the next draw includes the SVG.
+                view?.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        onPageLoaded()
+                    }
+                })
             }
         }
     }

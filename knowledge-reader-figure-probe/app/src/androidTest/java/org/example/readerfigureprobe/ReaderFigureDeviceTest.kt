@@ -3,6 +3,12 @@ package org.example.readerfigureprobe
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.View
+import android.view.PixelCopy
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.foundation.background
@@ -16,9 +22,14 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.physicsmap.app.data.content.ReaderBlockDecoder
+import com.physicsmap.app.data.content.SharedFigureReference
+import com.physicsmap.app.data.content.SharedFigureReferenceIndex
+import com.physicsmap.app.presentation.ui.components.SharedFigureReferenceCard
 import com.physicsmap.app.domain.model.KnowledgeContentBlock
 import com.physicsmap.app.domain.model.ReaderBlock
 import com.physicsmap.app.presentation.ui.appearance.KnowledgeVisualTokens
@@ -97,33 +108,128 @@ class ReaderFigureDeviceTest {
         return null
     }
 
+    private fun windowShot(): Bitmap? {
+        val window = rule.activity.window
+        val decor = window.decorView
+        if (decor.width <= 0 || decor.height <= 0) return null
+        val result = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        val latch = CountDownLatch(1)
+        var code = PixelCopy.ERROR_UNKNOWN
+        PixelCopy.request(window, result, { status -> code = status; latch.countDown() }, Handler(Looper.getMainLooper()))
+        if (!latch.await(3, TimeUnit.SECONDS) || code != PixelCopy.SUCCESS) {
+            result.recycle()
+            Log.w("ReaderProbe", "PixelCopy failed: $code")
+            return null
+        }
+        return result
+    }
+
     private fun verifyPaint(name: String, expected: Int) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val file = File(instrumentation.targetContext.getExternalFilesDir(null), "$name.png")
+        val out = checkNotNull(instrumentation.targetContext.getExternalFilesDir(null))
+        check(out.exists() || out.mkdirs())
+        val file = File(out, "$name.png")
+        val diagnostic = File(out, "$name-diagnostic.png")
         var lastPixel = 0
-        rule.waitUntil(25_000) {
-            var center: Pair<Int, Int>? = null
-            rule.runOnIdle {
-                findWebView(rule.activity.window.decorView)?.let { v ->
-                    if (v.width > 0 && v.height > 0) {
+        var attempts = 0
+        var lastState = "not located"
+        try {
+            rule.waitUntil(25_000) {
+                var bounds: IntArray? = null
+                rule.runOnIdle {
+                    val v = findWebView(rule.activity.window.decorView)
+                    if (v != null) {
                         val xy = IntArray(2)
-                        v.getLocationOnScreen(xy)
-                        center = Pair(xy[0] + v.width / 2, xy[1] + v.height / 2)
+                        v.getLocationInWindow(xy)
+                        lastState = "webview=${v.width}x${v.height} at ${xy.toList()} visible=${v.isShown} progress=${v.progress} url=${v.url}"
+                        if (v.width > 0 && v.height > 0) bounds = intArrayOf(xy[0], xy[1], v.width, v.height)
+                    } else lastState = "no WebView in decor"
+                }
+                val box = bounds ?: return@waitUntil false
+                val shot = windowShot() ?: return@waitUntil false
+                try {
+                    attempts++
+                    val points = listOf(-1, 0, 1).flatMap { dx ->
+                        listOf(-1, 0, 1).map { dy ->
+                            Pair(box[0] + box[2] / 2 + dx * box[2] / 10,
+                                box[1] + box[3] / 2 + dy * box[3] / 10)
+                        }
+                    }
+                    val colors = points.mapNotNull { (x, y) ->
+                        if (x in 0 until shot.width && y in 0 until shot.height) shot.getPixel(x, y) else null
+                    }
+                    lastPixel = colors.getOrElse(4) { 0 }
+                    val count = colors.count { p ->
+                        kotlin.math.abs(Color.red(p) - Color.red(expected)) < 20 &&
+                        kotlin.math.abs(Color.green(p) - Color.green(expected)) < 20 &&
+                        kotlin.math.abs(Color.blue(p) - Color.blue(expected)) < 20
+                    }
+                    val near = colors.size == 9 && count >= 7
+                    if (attempts == 1 || attempts % 10 == 0 || near) {
+                        Log.i("ReaderProbe", "$name $lastState window=${shot.width}x${shot.height} samples=$colors match=$count")
+                        diagnostic.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    }
+                    if (near) file.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    near
+                } finally { shot.recycle() }
+            }
+        } catch (error: Throwable) {
+            val shot = windowShot()
+            if (shot != null) try {
+                diagnostic.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } finally { shot.recycle() }
+            Log.e("ReaderProbe", "FAILED $name expected=$expected actual=$lastPixel attempts=$attempts $lastState", error)
+            throw error
+        }
+        assertTrue("Missing screenshot $name pixel=$lastPixel", file.length() > 0)
+    }
+
+    @Test fun sharedReferenceRejectsStaleWrongOrUnsafeTargets() {
+        val good = svg("#D42636")
+        val digest = SharedFigureReferenceIndex.digest(good)
+        val row = SharedFigureReference("source", "fixture", "fixture/figure-0", digest, "a".repeat(40), "b".repeat(40), "Synthetic reference")
+        fun raw(s: String): KnowledgeContentBlock {
+            val payload = buildJsonObject {
+                put("svg", s); put("title", "Synthetic test"); put("caption", "Synthetic caption")
+                put("alt_text", "Synthetic inline SVG"); put("aspect_ratio", 16.0 / 9.0)
+            }.toString()
+            return KnowledgeContentBlock("fixture/figure-0", "fixture", "FIGURE", 0, payload, 1)
+        }
+        val goodBlock = raw(good)
+        assertNotNull(SharedFigureReferenceIndex.resolve(row, "fixture", "Fixture title", listOf(goodBlock)))
+        assertNull(SharedFigureReferenceIndex.resolve(row, "wrong", "Fixture title", listOf(goodBlock)))
+        assertNull(SharedFigureReferenceIndex.resolve(row, "fixture", "Fixture title", listOf(raw(svg("#168C4C")))))
+        assertNull(SharedFigureReferenceIndex.resolve(row, "fixture", "Fixture title", listOf(goodBlock, goodBlock)))
+        assertNull(SharedFigureReferenceIndex.resolve(row, "fixture", "Fixture title", emptyList()))
+        val unsafe = """<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"""
+        assertNull(SharedFigureReferenceIndex.resolve(row.copy(svgSha256 = SharedFigureReferenceIndex.digest(unsafe)), "fixture", "Fixture title", listOf(raw(unsafe))))
+        val json = """{"schema_version":1,"references":[{"source_id":"source","target_id":"fixture","target_block_id":"fixture/figure-0","svg_sha256":"$digest","source_git_blob":"${"a".repeat(40)}","target_git_blob":"${"b".repeat(40)}","note":"Synthetic reference"}]}"""
+        assertEquals(listOf(row), SharedFigureReferenceIndex.parse(json))
+        assertTrue(runCatching { SharedFigureReferenceIndex.parse(json.replace("schema_version\":1", "schema_version\":2")) }.isFailure)
+    }
+
+    @Test fun sharedReferencePreviewAndOpenCallback() {
+        val figure = decoded(svg("#D42636")) as ReaderBlock.Figure
+        val ref = SharedFigureReference("source", "fixture", "fixture/figure-0",
+            SharedFigureReferenceIndex.digest(figure.svg), "a".repeat(40), "b".repeat(40), "Synthetic reference")
+        val item = com.physicsmap.app.data.content.ResolvedSharedFigure(ref, "Fixture title", figure)
+        var opened: String? = null
+        rule.setContent {
+            val tokens = KnowledgeVisualTokens.forPreset(ThemePreset.EDITORIAL_PAPER)
+            MaterialTheme {
+                CompositionLocalProvider(LocalKnowledgeTokens provides tokens) {
+                    Column(Modifier.fillMaxSize().background(tokens.bgBase)) {
+                        SharedFigureReferenceCard(item, onOpenTarget = { opened = it })
                     }
                 }
             }
-            val point = center ?: return@waitUntil false
-            val shot = instrumentation.uiAutomation.takeScreenshot() ?: return@waitUntil false
-            try {
-                if (point.first !in 0 until shot.width || point.second !in 0 until shot.height) return@waitUntil false
-                lastPixel = shot.getPixel(point.first, point.second)
-                val near = kotlin.math.abs(Color.red(lastPixel) - Color.red(expected)) < 20 &&
-                    kotlin.math.abs(Color.green(lastPixel) - Color.green(expected)) < 20 &&
-                    kotlin.math.abs(Color.blue(lastPixel) - Color.blue(expected)) < 20
-                if (near) file.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                near
-            } finally { shot.recycle() }
         }
-        assertTrue("Missing screenshot $name pixel=$lastPixel", file.length() > 0)
+        rule.onNodeWithText("展开共享图示").performClick()
+        rule.onNodeWithText("Synthetic figure caption").assertIsDisplayed()
+        verifyPaint("shared-preview", Color.rgb(212, 38, 54))
+        assertPlaceholderCleared()
+        rule.onNodeWithText("收起共享图示").performClick()
+        rule.onNodeWithTag("open_shared_figure_source_fixture").performClick()
+        rule.runOnIdle { assertEquals("fixture", opened) }
     }
 }

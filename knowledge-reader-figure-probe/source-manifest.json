@@ -22,10 +22,6 @@
       "git_blob": "a31fab1c2f6472ab587782332aa8b04290e38cca"
     },
     {
-      "path": "app/src/main/java/com/physicsmap/app/presentation/ui/components/FigureRenderer.kt",
-      "git_blob": "e20d614c8b6e1fb049803a0253c0c24e71e3d7a5"
-    },
-    {
       "path": "app/src/main/java/com/physicsmap/app/presentation/ui/appearance/AppearanceConfig.kt",
       "git_blob": "73d012c103be2336f6fb60f2f0c48b5c6b1c2f7a"
     },
@@ -36,6 +32,18 @@
     {
       "path": "app/src/main/java/com/physicsmap/app/presentation/ui/designsystem/PhysicsTypography.kt",
       "git_blob": "10c18423f44322e0ff0dfeeb54ff9a1d7623252e"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/presentation/ui/components/FigureRenderer.kt",
+      "git_blob": "31321ddc0fd4d93e4e59e86bb24e8415e6db678b"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/data/content/SharedFigureReferenceIndex.kt",
+      "git_blob": "6dc8afd76ffb4e955f7a1abef4bd504f496b1dd6"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/presentation/ui/components/SharedFigureReferenceCard.kt",
+      "git_blob": "ee2fba18e9977b2055885e7a2ed456981a8cfa75"
     }
   ]
 }
