@@ -1,0 +1,36 @@
+name: Independent mobile market acceptance
+on:
+  push:
+    branches: [sol/mobile-independent-market-20261203]
+    paths: ['.github/workflows/mobile-market-acceptance.yml','src/services/**','src/contexts/BoardDataContext.tsx','src/pages/Heatmap/Heatmap.tsx']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  market-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+      - name: Actual public market adapter without workstation
+        run: |
+          node --input-type=module <<'JS'
+          import { fetchSinaBoardList, fetchSinaBoardConstituents } from './src/services/sinaBoardMarket.ts';
+          for (const kind of ['industry','concept']) {
+            const rows = await fetchSinaBoardList(kind);
+            if (rows.length < 10 || !rows.every(x => Number.isFinite(x.changePercent) && Number.isFinite(x.amount))) throw Error('Invalid '+kind);
+            console.log(JSON.stringify({kind,count:rows.length,first:rows[0],retrievedAt:new Date().toISOString()}));
+          }
+          for (const code of ['hangye_ZA01','gn_hwqc']) {
+            const rows = await fetchSinaBoardConstituents(code);
+            if (!rows.length) throw Error('Empty constituents '+code);
+            console.log(JSON.stringify({code,count:rows.length,first:rows[0]}));
+          }
+          JS
