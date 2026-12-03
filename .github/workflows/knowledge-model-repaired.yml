@@ -24,3 +24,4 @@ jobs:
         run: |
           python -m unittest -v test_corrected_models.py
           sha256sum corrected_models.py test_corrected_models.py
+          python verify_generators.py
