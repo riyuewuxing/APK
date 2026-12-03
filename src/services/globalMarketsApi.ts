@@ -3,8 +3,9 @@
  * 对接后端 5 个 /api/market/global/* 接口，自动走 apiRequestJson 支持桌面同源与手机 Bearer 鉴权。
  */
 
-import { apiRequestJson } from './apiClient';
-import { isNativeApp } from '@/platform/runtime';
+import { apiRequestJson, captureApiAuthorizationGuard } from './apiClient';
+import { readOfflineSnapshotAsync } from './offlineCache';
+import { getMobileCacheScope, isNativeApp } from '@/platform/runtime';
 import { fetchIndependentGlobalOverview, readIndependentGlobalSnapshot, independentBoardFromOverview } from './independentGlobalMarket';
 import { fetchIndependentGlobalQuotes, fetchIndependentGlobalChart, searchIndependentGlobalSymbols } from './independentGlobalStock';
 
@@ -223,6 +224,8 @@ export function fetchGlobalMarketOverview(
   });
   if (isNativeApp()) {
     if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    const cacheScope = getMobileCacheScope();
+    const authGuard = captureApiAuthorizationGuard();
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       const local = readIndependentGlobalSnapshot(market, sortBy, limit);
       if (local) return Promise.resolve(local);
@@ -248,6 +251,26 @@ export function fetchGlobalMarketOverview(
       if (signal?.aborted) throw error;
       const cached = readIndependentGlobalSnapshot(market, sortBy, limit);
       if (cached) return cached;
+      // The existing desktop sync bundle explicitly stores market_cap/160.
+      // Prefer the exact request above; only display a narrower historic sample
+      // when the larger request fails. Do not re-key it or claim live coverage.
+      if (sortBy === 'market_cap' && limit > 160) {
+        authGuard.assertCurrent();
+        signal?.throwIfAborted();
+        const bundledPath = '/api/market/global/overview?' + new URLSearchParams({ market, sort_by: 'market_cap', limit: '160' });
+        const bundled = await readOfflineSnapshotAsync<GlobalMarketOverviewResponse>(bundledPath, cacheScope);
+        authGuard.assertCurrent();
+        signal?.throwIfAborted();
+        const data = bundled?.payload;
+        if (data && data.market === market && data.status === 'OK' && !data.mobile_source &&
+            data.research_only === true && data.execution_allowed === false &&
+            typeof data.as_of_bj === 'string' && data.as_of_bj.length > 0 &&
+            Array.isArray(data.stocks) && data.stocks.length > 0 &&
+            Array.isArray(data.warnings) && data.session) {
+          return { ...data, stale: true, session: { ...data.session, label: '电脑历史快照' },
+            warnings: [...data.warnings, '电脑已同步的最多 160 条历史行情 · 非实时；保留原始行情时间，非完整在线范围。'] };
+        }
+      }
       throw error;
     });
   }
