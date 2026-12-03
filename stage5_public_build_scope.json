@@ -2,7 +2,7 @@
   "schema": "stage5_reviewed_public_projection_v1",
   "private_source_commit": "a4c88c4f37a5ddd1122f07c60fe843cc485ac153",
   "public_base_commit": "cbfe83070dd875d536a4f1cc085f50c67894040a",
-  "scope": "Mixed-source reviewed public read-only frontend projection: pairing cache isolation, evidence freshness, and explicit unreviewed comparison gaps. Mock comparison rows are synthetic; no private account or backend records, credentials or full private parity. Adds native OTA activation receipts/readiness, public UI integration and synthetic emulator assertion; no private backend parity. Four-dimensional comparison display contract and synthetic positive/negative UI tests only; no private comparison admission or account payload projected. Withdraws expired comparison summary along with matrix; synthetic freshness regression. Mobile same-scope single-flight health resolver, bounded timeout and synthetic pairing contention regressions; existing emulator assertions unchanged.; asset-specific metrics header distinguishes observations and conditional calculations. R08: bounded descriptive reference group UI projection; synthetic desktop/mobile browser test, no live account or AI data. R08 read-only cockpit and generic deferred research UI gate, synthetic tests only; no private AI implementation or account records. R08: pairing-bound display and explicit completed-read browser assertions. R09: reviewed pairing namespace and API transport hardening, synthetic tests; exact action commits and least privileges. R10: existing public transport projection includes late-authorization response regression, synthetic only. R12: generic buffered HTTP deadline through response body, cancellation and reset; synthetic tests only. R12: shared authorization generation, public observation panel, independent partial coverage and retained prediction display; public synthetic fixtures only. R13: independent observation-version binding and explicit route, same-response sandboxed report, synthetic fixtures only. R14: public browser observation-card chrome clearance and both horizontal table ends verified; no business source changes or private parity.",
+  "scope": "Mixed-source reviewed public read-only frontend projection: pairing cache isolation, evidence freshness, and explicit unreviewed comparison gaps. Mock comparison rows are synthetic; no private account or backend records, credentials or full private parity. Adds native OTA activation receipts/readiness, public UI integration and synthetic emulator assertion; no private backend parity. Four-dimensional comparison display contract and synthetic positive/negative UI tests only; no private comparison admission or account payload projected. Withdraws expired comparison summary along with matrix; synthetic freshness regression. Mobile same-scope single-flight health resolver, bounded timeout and synthetic pairing contention regressions; existing emulator assertions unchanged.; asset-specific metrics header distinguishes observations and conditional calculations. R08: bounded descriptive reference group UI projection; synthetic desktop/mobile browser test, no live account or AI data. R08 read-only cockpit and generic deferred research UI gate, synthetic tests only; no private AI implementation or account records. R08: pairing-bound display and explicit completed-read browser assertions. R09: reviewed pairing namespace and API transport hardening, synthetic tests; exact action commits and least privileges. R10: existing public transport projection includes late-authorization response regression, synthetic only. R12: generic buffered HTTP deadline through response body, cancellation and reset; synthetic tests only. R12: shared authorization generation, public observation panel, independent partial coverage and retained prediction display; public synthetic fixtures only. R13: independent observation-version binding and explicit route, same-response sandboxed report, synthetic fixtures only. R14: public browser observation-card chrome clearance and both horizontal table ends verified; no business source changes or private parity. Mobile-only reviewed public changes: cache persistence, pairing rechecks, synthetic UI checks. The historical private_source_commit remains a mixed-projection provenance anchor, not current private parity. This review does not authorize signing, release, or research admission.",
   "files": [
     {
       "path": ".github/workflows/build-apk.yml",
@@ -30,9 +30,14 @@
     },
     {
       "path": "e2e/verify_playwright_mobile.mjs",
-      "public_blob_sha": "165f69284bab765a1e2f1e633684903fe3f4e909",
+      "public_blob_sha": "d858b7db03c0c31fd3f982d579e2e35c416b18f9",
       "source_commit": null,
-      "projection_kind": "PUBLIC_ONLY_SYNTHETIC_TEST"
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "prior_public_blob_sha": "165f69284bab765a1e2f1e633684903fe3f4e909",
+      "prior_source_commit": null,
+      "prior_projection_kind": "PUBLIC_ONLY_SYNTHETIC_TEST",
+      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
+      "review_note": "Synthetic font and offline bundle UI assertions only; no real account inputs."
     },
     {
       "path": "e2e/verify_r08_cockpit.mjs",
@@ -78,9 +83,14 @@
     },
     {
       "path": "src/main.tsx",
-      "public_blob_sha": "040fe90e3f4d513e1921213be0b74c5512ca04d7",
-      "source_commit": "c89825589538ddb0ebc6805f9395f673871ca6e7",
-      "projection_kind": "REVIEWED_ADAPTED_SUBSET"
+      "public_blob_sha": "9e1e64f30e40ad57427e4b89ac8aa0cba4d19705",
+      "source_commit": null,
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "prior_public_blob_sha": "040fe90e3f4d513e1921213be0b74c5512ca04d7",
+      "prior_source_commit": "c89825589538ddb0ebc6805f9395f673871ca6e7",
+      "prior_projection_kind": "REVIEWED_ADAPTED_SUBSET",
+      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
+      "review_note": "Startup hydration of existing offline cache."
     },
     {
       "path": "src/pages/Dashboard/cockpitModel.test.ts",
@@ -132,9 +142,14 @@
     },
     {
       "path": "src/pages/Settings/MobileSyncCard.tsx",
-      "public_blob_sha": "06ece9ebe1f4c2ccbfcb86e5029ca2d7f94dfd05",
-      "source_commit": "3e749e0caa97f3d5276102696d02c337da2d58ae",
-      "projection_kind": "REVIEWED_ADAPTED_SUBSET"
+      "public_blob_sha": "2fcee6baff4d10e3b2d3a33622a602cb70861e69",
+      "source_commit": null,
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "prior_public_blob_sha": "06ece9ebe1f4c2ccbfcb86e5029ca2d7f94dfd05",
+      "prior_source_commit": "3e749e0caa97f3d5276102696d02c337da2d58ae",
+      "prior_projection_kind": "REVIEWED_ADAPTED_SUBSET",
+      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
+      "review_note": "Explicit paired research sync and separate public cache controls; no embedded account or provider credentials."
     },
     {
       "path": "src/pages/Watchlist/WatchlistResearchDock.tsx",
@@ -155,9 +170,14 @@
     },
     {
       "path": "src/platform/runtime.ts",
-      "public_blob_sha": "c8d4baeef5b898c68a39074b29a6889e45eec970",
-      "source_commit": "40dd9587e96eff09bd426405d4c34f6ac602c061",
-      "projection_kind": "EXACT_REVIEWED_SOURCE"
+      "public_blob_sha": "ec648cd424da887b0ac78ae39af72c57d311edf3",
+      "source_commit": null,
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "prior_public_blob_sha": "c8d4baeef5b898c68a39074b29a6889e45eec970",
+      "prior_source_commit": "40dd9587e96eff09bd426405d4c34f6ac602c061",
+      "prior_projection_kind": "EXACT_REVIEWED_SOURCE",
+      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
+      "review_note": "Local purge-listener registration; existing pairing controls retained."
     },
     {
       "path": "src/services/accountObservationBinding.test.ts",
@@ -189,9 +209,14 @@
     },
     {
       "path": "src/services/apiClient.ts",
-      "public_blob_sha": "54b2ae4a5fc5883d7ef8ddf05484dc5eb0268a0a",
+      "public_blob_sha": "1d0d416caaa5b40db23a6f6c95067709b4851bb7",
       "source_commit": null,
-      "projection_kind": "REVIEWED_PUBLIC_GENERIC_R12"
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "prior_public_blob_sha": "54b2ae4a5fc5883d7ef8ddf05484dc5eb0268a0a",
+      "prior_source_commit": null,
+      "prior_projection_kind": "REVIEWED_PUBLIC_GENERIC_R12",
+      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
+      "review_note": "Async cache hydration with pairing-scope and authorization-generation rechecks."
     },
     {
       "path": "src/services/eodApi.test.ts",
@@ -213,15 +238,25 @@
     },
     {
       "path": "src/services/expertApi.ts",
-      "public_blob_sha": "a81c8a5922ffc055c5adebeb089f9413058464c5",
+      "public_blob_sha": "7d8734665fa8856b5e438c614a623feb70d632da",
       "source_commit": null,
-      "projection_kind": "PUBLIC_ONLY"
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "prior_public_blob_sha": "a81c8a5922ffc055c5adebeb089f9413058464c5",
+      "prior_source_commit": null,
+      "prior_projection_kind": "PUBLIC_ONLY",
+      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
+      "review_note": "Explicit paired read-only offline-bundle protocol, validated version, scope and timestamps; no real payload embedded."
     },
     {
       "path": "src/services/offlineCache.ts",
-      "public_blob_sha": "606125e6217c9dad5c195e31ae61e30744a7633a",
+      "public_blob_sha": "e19f7130fd423969ecea4e8fb5ba9920e3417b29",
       "source_commit": null,
-      "projection_kind": "PUBLIC_ONLY"
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "prior_public_blob_sha": "606125e6217c9dad5c195e31ae61e30744a7633a",
+      "prior_source_commit": null,
+      "prior_projection_kind": "PUBLIC_ONLY",
+      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
+      "review_note": "Generic local display cache, scope and purge epochs, stale-write prevention; no private data or strategy implementation."
     },
     {
       "path": "src/services/researchAdvApi.ts",
@@ -266,5 +301,15 @@
     }
   ],
   "omission": "Public shell deliberately excludes desktop paper-book editing, private AI context, account records and private backend. No claim of full private parity.",
-  "prior_projection_source_commit": "40dd9587e96eff09bd426405d4c34f6ac602c061"
+  "prior_projection_source_commit": "40dd9587e96eff09bd426405d4c34f6ac602c061",
+  "mobile_delta_review": {
+    "public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
+    "prior_manifest_blob": "cda69eeba71b8ddccf91c98fbccd9eaa077ed42a",
+    "reviewed_changed_files": 7,
+    "prior_native_fixture_run": 47053357569,
+    "public_regression_run": 47059929705,
+    "full_private_parity": false,
+    "release_authorized": false,
+    "registered_provider_added": false
+  }
 }
