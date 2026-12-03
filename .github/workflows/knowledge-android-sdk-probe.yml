@@ -1,0 +1,54 @@
+name: Android static SVG guard SDK fallback
+on:
+  push:
+    branches: [validation/knowledge-svg]
+    paths:
+      - 'knowledge-android-figure-probe/shell/**'
+      - '.github/workflows/knowledge-android-sdk-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: knowledge-android-figure-probe
+      - name: Compile exact Kotlin source without Gradle dependencies
+        working-directory: knowledge-android-figure-probe
+        run: |
+          set -euo pipefail
+          command -v kotlinc
+          kotlinc -version
+          mkdir -p shell/out/dex
+          sha256sum app/src/main/java/com/physicsmap/app/data/content/FigureSvgSafety.kt shell/ShellFigureProbe.kt | tee shell/out/sources.sha256
+          kotlinc app/src/main/java/com/physicsmap/app/data/content/FigureSvgSafety.kt shell/ShellFigureProbe.kt -jvm-target 1.8 -include-runtime -d shell/out/probe.jar
+          java -cp shell/out/probe.jar com.physicsmap.app.data.content.ShellFigureProbeKt | tee shell/out/jvm.log
+          grep -qx PASS_ALL_STATIC_FIGURE_PROBE shell/out/jvm.log
+          D8=$(find "$ANDROID_HOME/build-tools" -name d8 -type f | sort -V | tail -1)
+          LIB=$(find "$ANDROID_HOME/platforms" -name android.jar -type f | sort -V | tail -1)
+          test -n "$D8" && test -n "$LIB"
+          "$D8" --min-api 26 --lib "$LIB" --output shell/out/dex shell/out/probe.jar
+          sha256sum shell/out/dex/classes.dex | tee shell/out/dex.sha256
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run exact dex on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -no-snapshot-save -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash knowledge-android-figure-probe/shell/run-device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-sdk-probe-evidence
+          path: knowledge-android-figure-probe/shell/out/
+          if-no-files-found: warn
