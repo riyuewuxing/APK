@@ -126,7 +126,23 @@ try{
   await click('[data-testid=markets-view-heatmap]');
   await click('[data-testid=markets-selector-hk]');
   report.externalFallback=await wait("(()=>{const a=document.querySelector('[data-testid=external-heatmap-fallback]');return a?{href:a.href,rel:a.rel,referrerPolicy:a.referrerPolicy}:null})()",x=>x?.href==='https://www.tradingview.com/heatmap/stock/'&&x.rel.includes('noreferrer')&&x.referrerPolicy==='no-referrer',45000);
+  report.outerUnavailableStatus=await wait("Array.from(document.querySelectorAll('span')).map(e=>e.innerText).find(t=>t.startsWith('港股 · ')&&t.includes('行情暂不可用'))||''",t=>t.includes('行情暂不可用')&&!t.includes('同步中'));
   await sleep(500);shot('outer-view-fallback');
+  // Test the actual OS navigation while offline, without sending market requests.
+  const handler=adb('shell','cmd','package','resolve-activity','--brief','-a','android.intent.action.VIEW','-d','https://www.tradingview.com/heatmap/stock/');
+  report.externalBrowser={handler:handler.split('\n').at(-1),opened:false};
+  if(!handler.includes('No activity found')&&handler.includes('/')){
+    await evaluate("document.querySelector('[data-testid=external-heatmap-fallback]').click();true").catch(()=>{});
+    for(let i=0;i<20;i++){
+      const top=adb('shell','dumpsys','activity','activities').split('\n').filter(l=>/topResumedActivity|mResumedActivity|ResumedActivity:/.test(l)).join(' ');
+      if(top&&!top.includes(pkg)&&/ActivityRecord/.test(top)){report.externalBrowser.opened=true;report.externalBrowser.top=top.trim().slice(0,500);break;}
+      await sleep(500);
+    }
+    if(!report.externalBrowser.opened)throw Error('External browser/chooser did not become foreground');
+    shot('external-browser-offline');
+    ws.close();ws=null;await connect();
+    if(await evaluate('location.origin')!=='https://localhost')throw Error('External URL replaced trusted app origin');
+  }else{report.externalBrowser.note='No registered URL handler on emulator; actual navigation not verified';}
   await evaluate("location.assign('/settings?tab=mobile')");
   report.cacheBefore=await wait("document.querySelector('[data-testid=public-market-cache-settings]')?.innerText||''",t=>t.includes('个股报价及图表快照 3 项')&&t.includes('板块成分股快照 1 项')&&t.includes('A 股板块历史快照 1/2'));
   await evaluate("document.querySelector('[data-testid=public-market-cache-settings]').scrollIntoView({block:'center'})");await sleep(500);shot('stock-cache-settings');
