@@ -17,6 +17,7 @@ import type {
   DividendDetail,
   FundFlow,
   FundFlowRankItem,
+  FullQuote,
   HistoryKline,
   IndustryBoard,
   IndustryBoardConstituent,
@@ -28,10 +29,12 @@ import type {
   StockFundFlowDaily,
 } from 'stock-sdk';
 import { detectAssetMarket, normalizeStockCode } from '@/utils/format';
-import { apiFetch, shouldUseRemoteDualChannel } from './apiClient';
+import { apiRequestJson } from './apiClient';
 import { isNativeApp } from '@/platform/runtime';
-import { isIndependentBoardRead, loadMobileMarketRows } from './mobileMarketRouting';
+import { isMobileDirectMarketRead, loadMobileMarketRows } from './mobileMarketRouting';
 import { fetchSinaBoardList, fetchSinaBoardConstituents, isSinaBoardCode } from './sinaBoardMarket';
+import { mobileCompatFetch, nativeFetchJson, nativeFetchText } from './mobileNativeHttp';
+import { fetchMobileMarketBreadth } from './mobileMarketBreadth';
 
 export type SearchEntityType = 'stock' | 'industry' | 'concept' | 'unsupported';
 
@@ -108,6 +111,7 @@ export function resolveSearchRoute(item: {
 // SDK 单例
 export const sdk = new StockSDK({
   timeout: 30000,
+  fetchImpl: mobileCompatFetch,
   retry: {
     maxRetries: 3,
     baseDelay: 1000,
@@ -127,11 +131,9 @@ export const sdk = new StockSDK({
 
 // 内存缓存
 const cache = new MemoryCache<unknown>({ maxSize: 300 });
-let backendMarketApiDetected: boolean | null = null;
 
 export function clearSdkCache(): void {
   cache.clear();
-  backendMarketApiDetected = null;
 }
 
 // 默认 TTL 配置（毫秒）
@@ -209,14 +211,24 @@ function withCache<T>(
  */
 export async function getFullQuotes(codes: string[], useCache = true) {
   const key = getCacheKey('getFullQuotes', codes);
-  if (useCache) {
-    return withCache(key, DEFAULT_TTL.quotes, () => sdk.quotes.cn(codes));
-  }
-  return sdk.quotes.cn(codes);
+  const fetchQuotes = async (): Promise<FullQuote[]> => {
+    if (!codes.length) return [];
+    const query = new URLSearchParams({ codes: codes.join(',') });
+    const workstation = async () => {
+      const payload = await fetchBackendMarketJson<{ items: FullQuote[] }>(
+        `/api/market/stocks/quotes?${query.toString()}`
+      );
+      return payload.items;
+    };
+    return isNativeApp()
+      ? loadMobileMarketRows(() => sdk.quotes.cn(codes), workstation, '', { disableWorkstationFallback: true })
+      : workstation();
+  };
+  return useCache ? withCache(key, DEFAULT_TTL.quotes, fetchQuotes) : fetchQuotes();
 }
 
 /**
- * 批量获取行情
+ * 批量获取行情（按 batchSize 分批、concurrency 并发，单批失败不丢失其余批次）
  */
 export async function getAllQuotesByCodes(
   codes: string[],
@@ -226,7 +238,45 @@ export async function getAllQuotesByCodes(
     onProgress?: (completed: number, total: number) => void;
   }
 ) {
-  return sdk.batch.byCodes(codes, options);
+  const uniqueCodes = Array.from(new Set(codes.map((c) => c.trim()).filter(Boolean)));
+  if (uniqueCodes.length === 0) {
+    options?.onProgress?.(0, 0);
+    return [];
+  }
+  const batchSize = Math.max(1, Math.min(options?.batchSize ?? 60, 200));
+  const concurrency = Math.max(1, Math.min(options?.concurrency ?? 4, 8));
+  const chunks: string[][] = [];
+  for (let i = 0; i < uniqueCodes.length; i += batchSize) {
+    chunks.push(uniqueCodes.slice(i, i + batchSize));
+  }
+
+  const collected: FullQuote[] = [];
+  let completedCodes = 0;
+  let failedChunks = 0;
+  let lastError: unknown = null;
+
+  for (let i = 0; i < chunks.length; i += concurrency) {
+    const wave = chunks.slice(i, i + concurrency);
+    const settled = await Promise.allSettled(
+      wave.map((chunk) => getFullQuotes(chunk, false))
+    );
+    settled.forEach((res, idx) => {
+      const chunkLen = wave[idx]?.length ?? 0;
+      completedCodes += chunkLen;
+      if (res.status === 'fulfilled') {
+        collected.push(...res.value);
+      } else {
+        failedChunks += 1;
+        lastError = res.reason;
+      }
+      options?.onProgress?.(Math.min(completedCodes, uniqueCodes.length), uniqueCodes.length);
+    });
+  }
+
+  if (collected.length === 0 && failedChunks > 0) {
+    throw lastError instanceof Error ? lastError : new Error('批量获取行情失败');
+  }
+  return collected;
 }
 
 /**
@@ -236,9 +286,118 @@ export async function getAllAShareQuotes(options?: {
   batchSize?: number;
   concurrency?: number;
   onProgress?: (completed: number, total: number) => void;
+  mode?: 'full' | 'dashboard_summary';
+  signal?: AbortSignal;
 }) {
-  const key = getCacheKey('getAllAShareQuotes', options?.batchSize, options?.concurrency);
-  return withCache(key, DEFAULT_TTL.marketSnapshot, () => sdk.batch.cn(options));
+  const key = getCacheKey('getAllAShareQuotes', options?.batchSize, options?.concurrency, options?.mode ?? 'full');
+  const load = async () => {
+    if (options?.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    if (isNativeApp()) {
+      if (options?.mode === 'dashboard_summary') {
+        const breadth = await fetchMobileMarketBreadth({ signal: options.signal });
+        const dedup = new Map<string, FullQuote>();
+        const allGroups = [
+          breadth.rankings.rise,
+          breadth.rankings.fall,
+          breadth.rankings.amount,
+          breadth.rankings.turnover,
+        ];
+        for (const list of allGroups) {
+          for (const row of list) {
+            if (dedup.has(row.code)) continue;
+            dedup.set(row.code, {
+              marketId: row.code.slice(0, 2),
+              name: row.name,
+              code: row.code,
+              price: row.price ?? 0,
+              prevClose: row.price !== null && row.change !== null ? row.price - row.change : 0,
+              open: row.price ?? 0,
+              volume: 0,
+              outerVolume: 0,
+              innerVolume: 0,
+              bid: [],
+              ask: [],
+              time: breadth.asOfBj,
+              timestamp: breadth.retrievedAt,
+              tz: 'Asia/Shanghai',
+              change: row.change ?? 0,
+              changePercent: row.changePercent,
+              high: row.price ?? 0,
+              low: row.price ?? 0,
+              volume2: 0,
+              amount: row.amount ?? 0,
+              turnoverRate: row.turnoverRate,
+              pe: null,
+              amplitude: null,
+              circulatingMarketCap: null,
+              totalMarketCap: null,
+              pb: null,
+              limitUp: null,
+              limitDown: null,
+              volumeRatio: null,
+              avgPrice: null,
+              peStatic: null,
+              peDynamic: null,
+              high52w: null,
+              low52w: null,
+              circulatingShares: null,
+              totalShares: null,
+              market: 'CN',
+              assetType: 'stock',
+              source: 'eastmoney',
+            });
+          }
+        }
+        const items = Array.from(dedup.values());
+        options?.onProgress?.(items.length, items.length);
+        return items;
+      }
+
+      const batchSize = Math.max(1, Math.min(options?.batchSize ?? 300, 300));
+      const concurrency = Math.max(1, Math.min(options?.concurrency ?? 3, 6));
+      const codes = await sdk.codes.cn();
+      if (options?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const chunks: string[][] = [];
+      for (let i = 0; i < codes.length; i += batchSize) {
+        chunks.push(codes.slice(i, i + batchSize));
+      }
+      const collected: FullQuote[] = [];
+      let completed = 0;
+      for (let i = 0; i < chunks.length; i += concurrency) {
+        if (options?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        const wave = chunks.slice(i, i + concurrency);
+        const settled = await Promise.allSettled(wave.map((chunk) => sdk.quotes.cn(chunk)));
+        settled.forEach((res, idx) => {
+          completed += wave[idx]?.length ?? 0;
+          if (res.status === 'fulfilled') collected.push(...res.value);
+        });
+        options?.onProgress?.(Math.min(completed, codes.length), codes.length);
+      }
+      if (options?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (collected.length > 0) return collected;
+      throw new Error('手机直连全市场行情暂不可用');
+    }
+
+    const query = new URLSearchParams({
+      batch_size: String(options?.batchSize ?? 80),
+      concurrency: String(options?.concurrency ?? 6),
+    });
+    const payload = await fetchBackendMarketJson<{
+      items: FullQuote[];
+      complete?: boolean;
+    }>(`/api/market/stocks/all-quotes?${query.toString()}`, 60_000);
+    if (!payload.complete || !Array.isArray(payload.items)) {
+      throw new Error('A 股全市场行情快照不完整');
+    }
+    options?.onProgress?.(payload.items.length, payload.items.length);
+    return payload.items;
+  };
+  if (options?.onProgress || options?.signal) {
+    return load();
+  }
+  return withCache(key, DEFAULT_TTL.marketSnapshot, load);
 }
 
 // ========== K 线数据 API ==========
@@ -260,7 +419,10 @@ async function fetchStockKlineFromBackend(
   const query = qs.toString();
   const path = `/api/market/stocks/${encodeURIComponent(symbol)}/kline${query ? `?${query}` : ''}`;
   const { data } = await fetchBackendMarketRaw<{ items?: HistoryKline[] }>(path);
-  return Array.isArray(data?.items) && data.items.length > 0 ? data.items : null;
+  if (!Array.isArray(data?.items)) {
+    throw new Error(`行情代理响应缺少 items：${path}`);
+  }
+  return data.items;
 }
 
 /**
@@ -277,13 +439,10 @@ export async function getHistoryKline(
 ) {
   const key = getCacheKey('getHistoryKline', symbol, options);
   return withCache(key, DEFAULT_TTL.historyKline, async () => {
-    try {
-      return await sdk.kline.cn(normalizeStockCode(symbol), options);
-    } catch (err) {
-      const backup = await fetchStockKlineFromBackend(symbol, options);
-      if (backup) return backup;
-      throw err;
-    }
+    const workstation = async () => (await fetchStockKlineFromBackend(symbol, options)) ?? [];
+    return isNativeApp()
+      ? loadMobileMarketRows(() => sdk.kline.cn(normalizeStockCode(symbol), options), workstation, '', { disableWorkstationFallback: true })
+      : workstation();
   });
 }
 
@@ -296,15 +455,10 @@ export async function getKlineWithIndicators(
 ) {
   const key = getCacheKey('getKlineWithIndicators', symbol, options);
   return withCache(key, DEFAULT_TTL.indicatorKline, async () => {
-    try {
-      return await sdk.kline.withIndicators(normalizeStockCode(symbol), options);
-    } catch (err) {
-      const backup = await fetchStockKlineFromBackend(symbol, options);
-      if (backup) {
-        return addIndicators(backup, options?.indicators);
-      }
-      throw err;
-    }
+    const workstation = async () => addIndicators((await fetchStockKlineFromBackend(symbol, options)) ?? [], options?.indicators);
+    return isNativeApp()
+      ? loadMobileMarketRows(() => sdk.kline.withIndicators(normalizeStockCode(symbol), options), workstation, '', { disableWorkstationFallback: true })
+      : workstation();
   });
 }
 
@@ -320,87 +474,72 @@ export async function getMinuteKline(
     endDate?: string;
   }
 ) {
-  return sdk.kline.cnMinute(normalizeStockCode(symbol), options);
+  const query = new URLSearchParams();
+  if (options?.period) query.set('period', options.period);
+  if (options?.adjust) query.set('adjust', options.adjust);
+  if (options?.startDate) query.set('startDate', options.startDate);
+  if (options?.endDate) query.set('endDate', options.endDate);
+  const path = `/api/market/stocks/${encodeURIComponent(symbol)}/minute-kline${query.size ? `?${query.toString()}` : ''}`;
+  const workstation = () => fetchBackendMarketItems<Awaited<ReturnType<typeof sdk.kline.cnMinute>>[number][]>(path);
+  return isNativeApp()
+    ? loadMobileMarketRows(() => sdk.kline.cnMinute(normalizeStockCode(symbol), options), workstation, '', { disableWorkstationFallback: true })
+    : workstation();
 }
 
 /**
  * 获取当日分时（默认穿透缓存拉取最新分钟点；可选启用 2.5s 短缓存）
  */
 export async function getTodayTimeline(code: string, useCache = false) {
+  const path = `/api/market/stocks/${encodeURIComponent(code)}/timeline`;
+  const workstation = () => fetchBackendMarketJson<Awaited<ReturnType<typeof sdk.quotes.timeline>>>(path);
+  const fetchTimeline = async () => {
+    if (isNativeApp()) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) throw Error('设备未联网');
+      const direct = await sdk.quotes.timeline(normalizeStockCode(code));
+      if (Array.isArray(direct?.data) && direct.data.length > 0) return direct;
+      throw Error('分时行情暂不可用');
+    }
+    return workstation();
+  };
   if (useCache) {
     const key = getCacheKey('getTodayTimeline', code);
-    return withCache(key, DEFAULT_TTL.timeline, () => sdk.quotes.timeline(normalizeStockCode(code)));
+    return withCache(key, DEFAULT_TTL.timeline, fetchTimeline);
   }
-  return sdk.quotes.timeline(normalizeStockCode(code));
+  return fetchTimeline();
 }
 
 // ========== 板块 API ==========
 
 // 后端零Key市场数据代理优先读取；若本地后端已在线则不再向不可达的东财 push2 域名发起浏览器回退请求
-async function fetchBackendMarketRaw<T>(url: string): Promise<{
-  data: T | null;
-  allowFallback: boolean;
-}> {
-  if (typeof fetch !== 'function') {
-    return { data: null, allowFallback: true };
-  }
-  let aborted = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
+async function fetchBackendMarketRaw<T>(url: string, timeoutMs = 20_000): Promise<{ data: T }> {
   try {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    if (controller) {
-      timer = setTimeout(() => {
-        aborted = true;
-        controller.abort();
-      }, 45000);
-    }
-    const resp = shouldUseRemoteDualChannel()
-      ? (await apiFetch(url, controller ? { signal: controller.signal } : undefined)).response
-      : await fetch(url, controller ? { signal: controller.signal } : undefined);
-    if (timer) clearTimeout(timer);
-    if (resp.ok) {
-      backendMarketApiDetected = true;
-      return { data: (await resp.json()) as T, allowFallback: false };
-    }
-    if (resp.status === 404) {
-      return { data: null, allowFallback: backendMarketApiDetected !== true };
-    }
-    backendMarketApiDetected = true;
-    return { data: null, allowFallback: false };
+    const data = await apiRequestJson<T>(url, { fallbackToCache: false, timeoutMs });
+    return { data };
   } catch (err) {
-    if (timer) clearTimeout(timer);
-    const isAbort = aborted || (err instanceof Error && err.name === 'AbortError');
-    if (isAbort || backendMarketApiDetected === true) {
-      return { data: null, allowFallback: false };
-    }
-    return { data: null, allowFallback: true };
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`本地行情代理请求失败（${url}）：${message}`, { cause: err });
   }
 }
 
-async function fetchBackendMarketJson<T>(url: string): Promise<T | null> {
-  const { data } = await fetchBackendMarketRaw<T>(url);
+async function fetchBackendMarketJson<T>(url: string, timeoutMs?: number): Promise<T> {
+  const { data } = await fetchBackendMarketRaw<T>(url, timeoutMs);
   return data;
 }
 
 async function fetchBackendMarketItems<T>(
   url: string,
-  fallback: () => Promise<T>
+  fallback?: () => Promise<T>,
+  options?: { allowEmpty?: boolean }
 ): Promise<T> {
-  if (isNativeApp() && isIndependentBoardRead(url)) {
-    return loadMobileMarketRows(fallback, async () => {
-      const { data } = await fetchBackendMarketRaw<{ items?: T }>(url);
-      if (Array.isArray(data?.items)) return data.items;
-      throw new Error(`本地行情代理响应缺少 items：${url}`);
-    }, url);
+  const workstation = async (): Promise<T> => {
+    const { data } = await fetchBackendMarketRaw<{ items?: T }>(url);
+    if (Array.isArray(data?.items)) return data.items;
+    throw new Error(`本地行情代理响应缺少 items：${url}`);
+  };
+  if (isNativeApp() && fallback && isMobileDirectMarketRead(url)) {
+    return loadMobileMarketRows(fallback, workstation, url, { ...options, disableWorkstationFallback: true });
   }
-  const { data, allowFallback } = await fetchBackendMarketRaw<{ items?: T }>(url);
-  if (Array.isArray(data?.items)) {
-    return data.items;
-  }
-  if (!allowFallback) {
-    return [] as unknown as T;
-  }
-  return fallback();
+  return workstation();
 }
 
 export interface BoardKlineWithMetaResult {
@@ -408,6 +547,8 @@ export interface BoardKlineWithMetaResult {
   klineSource: string | null;
   klineSourceLabel: string | null;
   sampledConstituents: number | null;
+  klinePriceLabel: string | null;
+  klineWeighting: string | null;
 }
 
 export interface BoardSummaryMeta {
@@ -589,39 +730,26 @@ export async function getBoardKlineWithMeta(
   const period = options?.period ?? 'daily';
   const key = getCacheKey('getBoardKlineWithMeta', boardType, normalized, period);
   return withCache(key, DEFAULT_TTL.historyKline, async () => {
-    const { data: payload, allowFallback } = await fetchBackendMarketRaw<{
+    const { data: payload } = await fetchBackendMarketRaw<{
       items?: (IndustryBoardKline | ConceptBoardKline)[];
       kline_source?: string | null;
       kline_source_label?: string | null;
       sampled_constituents?: number | null;
+      kline_price_label?: string | null;
+      kline_weighting?: string | null;
     }>(
       `/api/market/boards/${boardType}/${encodeURIComponent(normalized)}/kline?period=${encodeURIComponent(period)}`
     );
-    if (Array.isArray(payload?.items)) {
-      return {
-        items: payload.items,
-        klineSource: payload.kline_source ?? null,
-        klineSourceLabel: payload.kline_source_label ?? null,
-        sampledConstituents: payload.sampled_constituents ?? null,
-      };
+    if (!Array.isArray(payload.items)) {
+      throw new Error('板块 K 线代理响应缺少 items');
     }
-    if (!allowFallback) {
-      return {
-        items: [],
-        klineSource: payload?.kline_source ?? null,
-        klineSourceLabel: payload?.kline_source_label ?? null,
-        sampledConstituents: payload?.sampled_constituents ?? null,
-      };
-    }
-    const items =
-      boardType === 'industry'
-        ? await sdk.board.industry.kline(normalized, options)
-        : await sdk.board.concept.kline(normalized, options);
     return {
-      items,
-      klineSource: null,
-      klineSourceLabel: null,
-      sampledConstituents: null,
+      items: payload.items,
+      klineSource: payload.kline_source ?? null,
+      klineSourceLabel: payload.kline_source_label ?? null,
+      sampledConstituents: payload.sampled_constituents ?? null,
+      klinePriceLabel: payload.kline_price_label ?? null,
+      klineWeighting: payload.kline_weighting ?? null,
     };
   });
 }
@@ -684,7 +812,12 @@ export async function getIndustryMinuteKline(
   symbol: string,
   options?: { period?: '1' | '5' | '15' | '30' | '60' }
 ) {
-  return sdk.board.industry.minuteKline(symbol, options);
+  const query = new URLSearchParams();
+  if (options?.period) query.set('period', options.period);
+  const suffix = query.size ? `?${query.toString()}` : '';
+  return fetchBackendMarketItems<Awaited<ReturnType<typeof sdk.board.industry.minuteKline>>[number][]>(
+    `/api/market/boards/industry/${encodeURIComponent(normalizeBoardCode(symbol))}/minute-kline${suffix}`
+  );
 }
 
 /**
@@ -694,7 +827,12 @@ export async function getConceptMinuteKline(
   symbol: string,
   options?: { period?: '1' | '5' | '15' | '30' | '60' }
 ) {
-  return sdk.board.concept.minuteKline(symbol, options);
+  const query = new URLSearchParams();
+  if (options?.period) query.set('period', options.period);
+  const suffix = query.size ? `?${query.toString()}` : '';
+  return fetchBackendMarketItems<Awaited<ReturnType<typeof sdk.board.concept.minuteKline>>[number][]>(
+    `/api/market/boards/concept/${encodeURIComponent(normalizeBoardCode(symbol))}/minute-kline${suffix}`
+  );
 }
 
 /**
@@ -778,9 +916,15 @@ export async function getFundFlow(codes: string[]): Promise<FundFlow[]> {
  */
 export async function getPanelLargeOrder(codes: string[]) {
   const key = getCacheKey('getPanelLargeOrder', codes);
-  return withCache(key, DEFAULT_TTL.fundFlow, () =>
-    sdk.quotes.largeOrder(codes)
-  );
+  const normalized = codes.map(normalizeStockCode).filter(Boolean);
+  return withCache(key, DEFAULT_TTL.fundFlow, () => {
+    const query = new URLSearchParams({ codes: codes.join(',') });
+    return fetchBackendMarketItems<Awaited<ReturnType<typeof sdk.quotes.largeOrder>>>(
+      `/api/market/stocks/large-order?${query.toString()}`,
+      () => sdk.quotes.largeOrder(normalized),
+      { allowEmpty: true }
+    );
+  });
 }
 
 /**
@@ -816,6 +960,111 @@ export async function getMarketFundFlow() {
   );
 }
 
+const SINA_MONEYFLOW_HEADERS = {
+  Referer: 'https://vip.stock.finance.sina.com.cn/',
+  'User-Agent': 'Mozilla/5.0',
+};
+
+function parseFiniteNum(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    if (!trimmed || trimmed === '-' || trimmed === '--') return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+async function fetchSinaFundFlowRank(): Promise<FundFlowRankItem[]> {
+  const url =
+    'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_bkzj_ssggzj?' +
+    new URLSearchParams({
+      page: '1',
+      num: '50',
+      sort: 'r0_net',
+      asc: '0',
+      bankuai: '',
+      shuaixuan: '',
+    }).toString();
+  const { data } = await nativeFetchJson<Array<Record<string, unknown>>>(url, {
+    headers: SINA_MONEYFLOW_HEADERS,
+    timeoutMs: 8000,
+  });
+  if (!Array.isArray(data)) return [];
+  const rows: FundFlowRankItem[] = [];
+  for (const r of data) {
+    const rawCode = typeof r.symbol === 'string' ? r.symbol.trim() : '';
+    const name = typeof r.name === 'string' ? r.name.trim() : '';
+    if (!rawCode || !name) continue;
+    const changeRatio = parseFiniteNum(r.changeratio);
+    const r0Ratio = parseFiniteNum(r.r0_ratio);
+    const r3Ratio = parseFiniteNum(r.r3_ratio);
+    rows.push({
+      code: normalizeStockCode(rawCode),
+      name,
+      price: parseFiniteNum(r.trade),
+      changePercent: changeRatio !== null ? changeRatio * 100 : null,
+      mainNetInflow: parseFiniteNum(r.r0_net),
+      mainNetInflowPercent: r0Ratio !== null ? r0Ratio * 100 : null,
+      superLargeNetInflow: null,
+      superLargeNetInflowPercent: null,
+      largeNetInflow: null,
+      largeNetInflowPercent: null,
+      mediumNetInflow: null,
+      mediumNetInflowPercent: null,
+      smallNetInflow: parseFiniteNum(r.r3_net),
+      smallNetInflowPercent: r3Ratio !== null ? r3Ratio * 100 : null,
+    });
+  }
+  return rows;
+}
+
+async function fetchSinaSectorFundFlowRank(
+  sectorType: 'industry' | 'concept' | 'region'
+): Promise<SectorFundFlowItem[]> {
+  if (sectorType === 'region') return [];
+  const fenlei = sectorType === 'concept' ? '1' : '0';
+  const url =
+    'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_bkzj_bk?' +
+    new URLSearchParams({
+      page: '1',
+      num: '50',
+      sort: 'netamount',
+      asc: '0',
+      fenlei,
+    }).toString();
+  const { data } = await nativeFetchJson<Array<Record<string, unknown>>>(url, {
+    headers: SINA_MONEYFLOW_HEADERS,
+    timeoutMs: 8000,
+  });
+  if (!Array.isArray(data)) return [];
+  const rows: SectorFundFlowItem[] = [];
+  for (const r of data) {
+    const code = typeof r.category === 'string' ? r.category.trim() : '';
+    const name = typeof r.name === 'string' ? r.name.trim() : '';
+    if (!name) continue;
+    const chgRatio = parseFiniteNum(r.avg_changeratio);
+    const ratioAmt = parseFiniteNum(r.ratioamount);
+    const topCodeRaw = typeof r.ts_symbol === 'string' ? r.ts_symbol.trim() : '';
+    const topNameRaw = typeof r.ts_name === 'string' ? r.ts_name.trim() : '';
+    rows.push({
+      code: code || name,
+      name,
+      changePercent: chgRatio !== null ? chgRatio * 100 : null,
+      mainNetInflow: parseFiniteNum(r.netamount),
+      mainNetInflowPercent: ratioAmt !== null ? ratioAmt * 100 : null,
+      superLargeNetInflow: null,
+      largeNetInflow: null,
+      mediumNetInflow: null,
+      smallNetInflow: null,
+      topStockName: topNameRaw || undefined,
+      topStockCode: topCodeRaw ? normalizeStockCode(topCodeRaw) : undefined,
+    });
+  }
+  return rows;
+}
+
 /**
  * 获取个股资金流排行
  */
@@ -827,7 +1076,15 @@ export async function getFundFlowRank(options?: {
   return withCache(key, DEFAULT_TTL.fundFlow, () =>
     fetchBackendMarketItems<FundFlowRankItem[]>(
       `/api/market/fund-flow/stocks?indicator=${encodeURIComponent(indicator)}`,
-      () => sdk.fundFlow.rank(options)
+      async () => {
+        try {
+          const rows = await sdk.fundFlow.rank(options);
+          if (Array.isArray(rows) && rows.length > 0) return rows;
+        } catch {
+          // Eastmoney clist 节点受限时回退新浪公开资金流榜
+        }
+        return indicator === 'today' ? fetchSinaFundFlowRank() : [];
+      }
     )
   );
 }
@@ -845,7 +1102,15 @@ export async function getSectorFundFlowRank(options?: {
   return withCache(key, DEFAULT_TTL.fundFlow, () =>
     fetchBackendMarketItems<SectorFundFlowItem[]>(
       `/api/market/fund-flow/sectors?sector_type=${encodeURIComponent(sectorType)}&indicator=${encodeURIComponent(indicator)}`,
-      () => sdk.fundFlow.sectorRank(options)
+      async () => {
+        try {
+          const rows = await sdk.fundFlow.sectorRank(options);
+          if (Array.isArray(rows) && rows.length > 0) return rows;
+        } catch {
+          // Eastmoney clist 节点受限时回退新浪行业/概念资金流榜
+        }
+        return indicator === 'today' ? fetchSinaSectorFundFlowRank(sectorType) : [];
+      }
     )
   );
 }
@@ -873,7 +1138,12 @@ export async function getSectorFundFlowHistory(
  */
 export async function getNorthboundFlowSummary() {
   const key = getCacheKey('getNorthboundFlowSummary');
-  return withCache(key, DEFAULT_TTL.northbound, () => sdk.northbound.summary());
+  return withCache(key, DEFAULT_TTL.northbound, () =>
+    fetchBackendMarketItems<Awaited<ReturnType<typeof sdk.northbound.summary>>[number][]>(
+      '/api/market/northbound/summary',
+      () => sdk.northbound.summary()
+    )
+  );
 }
 
 /**
@@ -902,9 +1172,18 @@ export async function getNorthboundIndividual(
     endDate?: string;
   }
 ) {
+  const normalized = normalizeStockCode(symbol);
   const key = getCacheKey('getNorthboundIndividual', symbol, options);
+  const query = new URLSearchParams();
+  if (options?.startDate) query.set('startDate', options.startDate);
+  if (options?.endDate) query.set('endDate', options.endDate);
+  const suffix = query.size ? `?${query.toString()}` : '';
   return withCache(key, DEFAULT_TTL.northbound, () =>
-    sdk.northbound.individual(symbol, options)
+    fetchBackendMarketItems<Awaited<ReturnType<typeof sdk.northbound.individual>>>(
+      `/api/market/stocks/${encodeURIComponent(normalized)}/northbound-individual${suffix}`,
+      () => sdk.northbound.individual(normalized, options),
+      { allowEmpty: true }
+    )
   );
 }
 
@@ -916,7 +1195,15 @@ export async function getZTPool(
   date?: string
 ) {
   const key = getCacheKey('getZTPool', type, date);
-  return withCache(key, DEFAULT_TTL.stockChanges, () => sdk.marketEvent.ztPool(type, date));
+  const query = new URLSearchParams({ type });
+  if (date) query.set('date', date);
+  return withCache(key, DEFAULT_TTL.stockChanges, () =>
+    fetchBackendMarketItems<Awaited<ReturnType<typeof sdk.marketEvent.ztPool>>[number][]>(
+      `/api/market/events/zt-pool?${query.toString()}`,
+      () => sdk.marketEvent.ztPool(type, date),
+      { allowEmpty: true }
+    )
+  );
 }
 
 /**
@@ -948,7 +1235,14 @@ export async function getStockChanges(
     | 'drop_60d' = 'large_buy'
 ) {
   const key = getCacheKey('getStockChanges', type);
-  return withCache(key, DEFAULT_TTL.stockChanges, () => sdk.marketEvent.stockChanges(type));
+  const query = new URLSearchParams({ type });
+  return withCache(key, DEFAULT_TTL.stockChanges, () =>
+    fetchBackendMarketItems<Awaited<ReturnType<typeof sdk.marketEvent.stockChanges>>[number][]>(
+      `/api/market/events/changes?${query.toString()}`,
+      () => sdk.marketEvent.stockChanges(type),
+      { allowEmpty: true }
+    )
+  );
 }
 
 /**
@@ -989,7 +1283,48 @@ export async function getMarginAccountInfo() {
  * @returns 搜索结果列表
  */
 export async function search(keyword: string) {
-  const results = await sdk.search(keyword);
+  const q = keyword.trim();
+  if (!q) return [];
+  if (isNativeApp()) {
+    try {
+      const { text } = await nativeFetchText(
+        `https://smartbox.gtimg.cn/s3/?v=2&t=all&q=${encodeURIComponent(q)}`,
+        { headers: { Referer: 'https://gu.qq.com/' }, timeoutMs: 7000 }
+      );
+      const match = /v_hint="([^"]*)"/.exec(text);
+      const raw = match?.[1] ?? '';
+      if (raw && raw !== 'N') {
+        const parsed: SDKSearchResult[] = [];
+        for (const entry of raw.split('^')) {
+          if (!entry) continue;
+          const parts = entry.split('~');
+          const market = (parts[0] || '').toLowerCase();
+          const rawSym = (parts[1] || '').trim();
+          const name = (parts[2] || '').replace(/\\u([0-9a-fA-F]{4})/g, (_m, hex) =>
+            String.fromCharCode(parseInt(hex, 16))
+          );
+          const itemType = (parts[4] || '').toUpperCase();
+          const bare = market === 'us' ? rawSym.split('.')[0].toUpperCase() : rawSym;
+          const category = itemType === 'ZS' || itemType.includes('INDEX')
+            ? 'index'
+            : itemType.startsWith('GP') || itemType.includes('STOCK')
+              ? 'stock'
+              : itemType.startsWith('QDII') || itemType.startsWith('ETF') || itemType.startsWith('LOF') || itemType.startsWith('JJ')
+                ? 'fund'
+                : 'other';
+          if (market && bare) {
+            parsed.push({ code: `${market}${bare}`, name, market, type: itemType, category } as SDKSearchResult);
+          }
+        }
+        if (parsed.length > 0) {
+          return parsed.map(normalizeSearchResult);
+        }
+      }
+    } catch {
+      // Fallback to sdk.search if native smartbox fails
+    }
+  }
+  const results = await sdk.search(q);
   return results.map(normalizeSearchResult);
 }
 
@@ -999,8 +1334,15 @@ export async function search(keyword: string) {
  * 获取分红派息详情
  */
 export async function getDividendDetail(symbol: string): Promise<DividendDetail[]> {
+  const normalized = normalizeStockCode(symbol);
   const key = getCacheKey('getDividendDetail', symbol);
-  return withCache(key, DEFAULT_TTL.dividends, () => sdk.reference.dividendDetail(symbol));
+  return withCache(key, DEFAULT_TTL.dividends, () =>
+    fetchBackendMarketItems<DividendDetail[]>(
+      `/api/market/stocks/${encodeURIComponent(normalized)}/dividends`,
+      () => sdk.reference.dividendDetail(normalized),
+      { allowEmpty: true }
+    )
+  );
 }
 
 /**

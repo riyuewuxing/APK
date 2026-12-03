@@ -187,10 +187,17 @@ try{
   try{
     adb('reverse','tcp:'+port,'tcp:'+port);
     // Establish a synthetic pairing, never use the real desktop or any private credential.
-    const config={lanUrl:'http://127.0.0.1:'+port,remoteUrl:'',deviceToken:mockToken,autoWebBundleSync:false,
-      cacheScope:'host_v3_0123456789abcdef0123456789abcdef'};
-    await evaluate("localStorage.setItem('tz.mobile.connection.v1',"+JSON.stringify(JSON.stringify(config))+");true");
-    await evaluate("location.reload();true").catch(()=>{});
+    // Drive the actual pairing UI rather than bypassing it with a stored config.
+    const lanUrl='http://127.0.0.1:'+port;
+    const first='http://127.0.0.1:'+(port+1);
+    const code=Buffer.from(JSON.stringify({v:1,lan_url:first,lan_urls:[first,lanUrl],device_token:mockToken})).toString('base64');
+    await wait("Boolean(document.querySelector('#mobile-pairing-input'))",Boolean,30000);
+    await evaluate("(()=>{const input=document.querySelector('#mobile-pairing-input');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,"+JSON.stringify(code)+");input.dispatchEvent(new Event('input',{bubbles:true}));return true})()");
+    await evaluate("(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.innerText.trim()==='导入并连接');if(!b)throw Error('pairing control missing');b.click();return true})()");
+    const config=await wait("JSON.parse(localStorage.getItem('tz.mobile.connection.v1')||'null')",x=>x?.lanUrl===first&&x.lanUrls?.includes(lanUrl)&&x.deviceToken===mockToken&&typeof x.cacheScope==='string',30000);
+    await wait("document.body.innerText.includes('局域网直连已通')",Boolean,45000);
+    report.pairingUi={selectedPort:port,unreachableCandidate:port+1,scopeGenerated:true,multiEndpointFallback:true};
+    shot('native-pairing-ui');
     await wait("Boolean(document.querySelector('[data-testid=offline-sync-settings]'))",Boolean,30000);
     const rowsExpr="(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('tz_offline_snapshots_v2',1);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});try{const rows=await new Promise((ok,no)=>{const r=db.transaction('snapshots','readonly').objectStore('snapshots').getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});return rows.filter(r=>"+JSON.stringify(researchKeys)+".includes(r.key)).map(r=>({key:r.key,scope:r.scope,kind:r.payload?.kind,synthetic:r.payload?.synthetic===true,fetchedAt:r.fetched_at,revision:r.payload?.revision}))}finally{db.close()}})()";
     const statsExpr="document.querySelector('[data-testid=offline-sync-stats]')?.innerText||''";

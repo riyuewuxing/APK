@@ -65,6 +65,42 @@
     {
       "path": "src/utils/textSanitize.ts",
       "exact": true
+    },
+    {
+      "path": "src/services/sdk.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/sdk.test.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/mobileMarketRouting.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/mobileMarketRouting.test.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/mobileMarketBreadth.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/mobileMarketBreadth.test.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/sinaBoardMarket.ts",
+      "exact": true
+    },
+    {
+      "path": "src/utils/format.ts",
+      "exact": true
     }
+  ],
+  "isolatedChecks": [
+    "e2e/verify_distinct_gateway_ports.py: exact standalone port selector excerpt plus synthetic socket test",
+    "e2e/verify_stock_display_fixture.mjs: actual public Android pairing UI using synthetic loopback host, no private data"
   ]
 }

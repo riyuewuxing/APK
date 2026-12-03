@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isIndependentBoardRead, loadMobileMarketRows, getMobileMarketReadReceipt } from './mobileMarketRouting';
+import {
+  getMobileMarketReadReceipt,
+  isIndependentBoardRead,
+  isMobileDirectMarketRead,
+  loadMobileMarketRows,
+} from './mobileMarketRouting';
 
 describe('independent mobile public market routing', () => {
   it('returns a nonempty direct result without contacting a workstation', async () => {
@@ -25,6 +30,25 @@ describe('independent mobile public market routing', () => {
     }
     for (const path of ['/api/research/abc', '/api/workbench', '/api/market/boards/industry/BK0001/kline', '/api/market/boards/industry?private=1']) {
       expect(isIndependentBoardRead(path)).toBe(false);
+    }
+  });
+  it('admits public mobile direct market reads while rejecting private routes', () => {
+    for (const path of [
+      '/api/market/fund-flow/market',
+      '/api/market/fund-flow/stocks?indicator=today',
+      '/api/market/fund-flow/sectors?sector_type=industry',
+      '/api/market/stocks/sh600519/fund-flow?period=daily',
+      '/api/market/northbound/summary',
+      '/api/market/stocks/sh600519/northbound-individual',
+      '/api/market/events/zt-pool?type=zt',
+      '/api/market/events/changes?type=rocket_launch',
+      '/api/market/stocks/large-order?codes=sh600519',
+      '/api/market/stocks/sh600519/dividends',
+    ]) {
+      expect(isMobileDirectMarketRead(path)).toBe(true);
+    }
+    for (const path of ['/api/research/abc', '/api/workbench', '/api/paper-book/alipay']) {
+      expect(isMobileDirectMarketRead(path)).toBe(false);
     }
   });
 });

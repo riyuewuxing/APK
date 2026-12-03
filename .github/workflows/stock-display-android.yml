@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   native-market:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 36
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -23,12 +23,18 @@ jobs:
       - run: |
           pnpm install --frozen-lockfile
           pnpm test
+          python3 e2e/verify_distinct_gateway_ports.py
           pnpm build
           npx cap sync android
       - run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0"
+          for attempt in 1 2 3; do
+            if "$SDKMANAGER" "system-images;android-34;google_apis;x86_64"; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 5
+          done
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon

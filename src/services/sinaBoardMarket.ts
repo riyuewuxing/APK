@@ -1,4 +1,5 @@
 import type { IndustryBoard, IndustryBoardConstituent } from 'stock-sdk';
+import { hasUnsafeTextChar } from '@/utils/textSanitize';
 
 type Kind = 'industry' | 'concept';
 const LIST = 'https://money.finance.sina.com.cn/q/view/newFLJK.php';
@@ -17,7 +18,7 @@ function divide(v: unknown, unit: number): number | null {
   return n === null ? null : n / unit;
 }
 function label(v: unknown): string | null {
-  return typeof v === 'string' && v.trim() && v.length <= 100 && !/[<>{}\x00-\x1f\x7f]/.test(v) ? v.trim() : null;
+  return typeof v === 'string' && v.trim() && v.length <= 100 && !hasUnsafeTextChar(v) ? v.trim() : null;
 }
 export function isSinaBoardCode(code: string): boolean {
   return /^(?:hangye_|gn_)[A-Za-z0-9_]{1,80}$/.test(code);
@@ -42,7 +43,7 @@ function parseList(body: string, kind: Kind) {
     });
   }
   if (!rows.length) throw new Error('新浪板块没有有效行情');
-  return rows.sort((a,b) => b.amount - a.amount).map((r,i) => ({...r,rank:i+1}));
+  return rows.sort((a, b) => b.amount - a.amount).map((r, i) => ({ ...r, rank: i + 1 }));
 }
 
 async function requestText(url: string, fetcher: typeof fetch): Promise<string> {
@@ -81,7 +82,7 @@ export async function fetchSinaBoardConstituents(code: string, fetcher: typeof f
       rows.push({
         rank: rows.length + 1, code: symbol, name, price: number(x.trade), changePercent: number(x.changepercent),
         change: number(x.pricechange), volume: divide(x.volume, 100), amount: divide(x.amount, 10000),
-        amplitude: prevClose !== null && prevClose > 0 && high !== null && low !== null ? (high-low)/prevClose*100 : null,
+        amplitude: prevClose !== null && prevClose > 0 && high !== null && low !== null ? (high - low) / prevClose * 100 : null,
         high, low, open: number(x.open), prevClose, turnoverRate: number(x.turnoverratio), pe: number(x.per),
         pb: number(x.pb), totalMarketCap: divide(x.mktcap, 10000), source: 'sina_sector_spot',
       });

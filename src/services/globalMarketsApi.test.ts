@@ -40,7 +40,7 @@ describe('existing synced outer-market display', () => {
     expect(f.api).not.toHaveBeenCalled();
     expect(f.read).toHaveBeenCalledExactlyOnceWith(path, 'fixture-scope');
     expect(result.stale).toBe(true); expect(result.as_of_bj).toBe(payload.as_of_bj); expect(result.stocks).toEqual(payload.stocks);
-    expect(result.warnings.join(' ')).toContain('非实时'); expect(result.session.label).toBe('本地历史快照');
+    expect(result.warnings.join(' ')).toContain('非实时'); expect(result.warnings.join(' ')).toContain('160'); expect(result.session.label).toBe('本地历史快照');
   });
   it('prefers live direct outer-market overview on native app without touching /api/market/global/* or offline bundle', async () => {
     f.direct.mockResolvedValue({ ...payload, mobile_source: 'eastmoney_mobile' });
@@ -63,25 +63,54 @@ describe('existing synced outer-market display', () => {
     f.read.mockImplementation(async () => { f.guard.mockImplementation(() => { throw Error('pairing changed') }); return { payload } });
     await expect(fetchGlobalMarketOverview('eu', 'market_cap', 500)).rejects.toThrow('pairing changed');
   });
-  it('prefers stock-sdk for HK and US quotes and charts on native app while keeping desktop untouched', async () => {
+  it('uses stock-sdk for missing HK and US quotes and charts only after the primary phone route fails', async () => {
+    f.indQuotes.mockRejectedValue(Error('primary unavailable'));
+    f.indChart.mockRejectedValue(Error('primary unavailable'));
     f.sdkHkQuotes.mockResolvedValue([{ code: '00700', name: '腾讯控股', price: 400, prevClose: 395, changePercent: 1.27, volume: 100000, amount: 40000000, totalMarketCap: 37000, currency: 'HKD' }]);
     f.sdkUsQuotes.mockResolvedValue([{ code: 'AAPL', name: 'Apple', price: 230, prevClose: 228, changePercent: 0.88, volume: 200000, amount: 46000000, totalMarketCap: 34000, pe: 32 }]);
     const res = await fetchGlobalQuotes(['hk00700', 'usAAPL']);
     expect(res.items).toHaveLength(2);
     expect(res.items[0]).toMatchObject({ symbol: 'hk00700', price: 400, market_cap: 3.7e12, source: 'stock_sdk_hk' });
     expect(res.items[1]).toMatchObject({ symbol: 'usAAPL', price: 230, market_cap: 3.4e12, source: 'stock_sdk_us' });
-    expect(f.indQuotes).not.toHaveBeenCalled();
+    expect(f.indQuotes).toHaveBeenCalledOnce();
 
     f.sdkUsKline.mockResolvedValue([{ date: '2026-12-01', open: 225, close: 230, high: 231, low: 224, volume: 1000 }]);
     const chart = await fetchGlobalChart('usAAPL', 'daily');
     expect(chart.source).toBe('stock_sdk_us_kline');
     expect(chart.bars).toHaveLength(1);
-    expect(f.indChart).not.toHaveBeenCalled();
+    expect(f.indChart).toHaveBeenCalledOnce();
 
     // Desktop branch delegates directly to /api/market/global/*
     f.native.mockReturnValue(false);
     f.api.mockResolvedValue({ items: [], count: 0, warnings: [], research_only: true, execution_allowed: false });
     await fetchGlobalQuotes(['hk00700']);
     expect(f.api).toHaveBeenCalledWith('/api/market/global/quotes?symbols=hk00700', { signal: undefined });
+  });
+  it('returns the primary public quote and chart without calling alternate feeds or the workstation', async () => {
+    const item = { symbol: 'usAAPL', price: 230, source: 'tradingview_mobile_quote' };
+    const direct = { items: [item], count: 1, warnings: [], research_only: true, execution_allowed: false };
+    const chart = { source: 'yahoo_mobile_chart', bars: [{ date: '2026-12-01', close: 230 }] };
+    f.indQuotes.mockResolvedValue(direct);
+    f.indChart.mockResolvedValue(chart);
+    expect(await fetchGlobalQuotes(['usAAPL'])).toEqual(direct);
+    expect(await fetchGlobalChart('usAAPL', 'daily')).toEqual(chart);
+    expect(f.sdkHkQuotes).not.toHaveBeenCalled();
+    expect(f.sdkUsQuotes).not.toHaveBeenCalled();
+    expect(f.sdkUsKline).not.toHaveBeenCalled();
+    expect(f.api).not.toHaveBeenCalled();
+  });
+  it('keeps the primary quote and uses the alternate feed for only the missing canonical symbol', async () => {
+    const item = { symbol: 'usAAPL', price: 230, source: 'tradingview_mobile_quote' };
+    f.indQuotes.mockResolvedValue({ items: [item], count: 1, warnings: [], research_only: true, execution_allowed: false });
+    f.sdkHkQuotes.mockResolvedValue([
+      { code: '00700', name: 'Synthetic', price: 400, prevClose: 395, changePercent: 1.27, volume: 1000, totalMarketCap: 1, currency: 'HKD' },
+      { code: '00001', name: 'Unrequested', price: 300, prevClose: 295, changePercent: 1.7, volume: 1000, totalMarketCap: 1, currency: 'HKD' },
+    ]);
+    const result = await fetchGlobalQuotes(['usAAPL','hk00700']);
+    expect(result.items.map(row => row.symbol)).toEqual(['usAAPL','hk00700']);
+    expect(result.items[0]).toEqual(item);
+    expect(f.sdkHkQuotes).toHaveBeenCalledExactlyOnceWith(['00700']);
+    expect(f.sdkUsQuotes).not.toHaveBeenCalled();
+    expect(f.api).not.toHaveBeenCalled();
   });
 });

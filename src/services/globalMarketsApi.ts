@@ -254,7 +254,7 @@ export function fetchGlobalMarketOverview(
             Array.isArray(data.stocks) && data.stocks.length > 0 &&
             Array.isArray(data.warnings) && data.session) {
           return { ...data, stale: true, session: { ...data.session, label: '本地历史快照' },
-            warnings: [...data.warnings, '已同步的历史行情快照 · 非实时；保留原始行情时间。'] };
+            warnings: [...data.warnings, '已同步的历史行情快照（最多160条） · 非实时；保留原始行情时间。实时行情请检查手机网络或系统代理后刷新。'] };
         }
       }
       throw error;
@@ -362,69 +362,53 @@ export async function fetchGlobalQuotes(
   if (isNativeApp()) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const unique = [...new Set(symbols.map((s) => s.trim()).filter(Boolean))];
-    const hkSpecs: Array<{ canonical: string; raw: string }> = [];
-    const usSpecs: Array<{ canonical: string; raw: string }> = [];
-    const otherSymbols: string[] = [];
-
-    for (const sym of unique) {
-      const spec = parseIndependentSymbol(sym);
-      if (spec?.market === 'hk') {
-        hkSpecs.push({ canonical: spec.canonical, raw: spec.canonical.slice(2) });
-      } else if (spec?.market === 'us') {
-        usSpecs.push({ canonical: spec.canonical, raw: spec.raw });
-      } else {
-        otherSymbols.push(sym);
-      }
-    }
-
     const bySymbol = new Map<string, GlobalStockRow>();
     const warnings: string[] = [];
-    const fallbackSymbols = [...otherSymbols];
+    const requested = new Set(unique.map(sym => parseIndependentSymbol(sym)?.canonical ?? sym));
+    let primaryError: unknown;
+    try {
+      const direct = await fetchIndependentGlobalQuotes(unique, signal);
+      for (const item of direct.items) {
+        if (requested.has(item.symbol)) bySymbol.set(item.symbol, item);
+      }
+      warnings.push(...direct.warnings);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      primaryError = err;
+    }
+    signal?.throwIfAborted();
 
+    // The device's own network (including its system VPN) is the primary route.
+    // stock-sdk is a public-source fallback only for missing HK/US symbols.
+    const hkSpecs: Array<{ canonical: string; raw: string }> = [];
+    const usSpecs: Array<{ canonical: string; raw: string }> = [];
+    for (const sym of unique) {
+      const spec = parseIndependentSymbol(sym);
+      if (!spec || bySymbol.has(spec.canonical)) continue;
+      if (spec.market === 'hk') hkSpecs.push({ canonical: spec.canonical, raw: spec.canonical.slice(2) });
+      else if (spec.market === 'us') usSpecs.push({ canonical: spec.canonical, raw: spec.raw });
+    }
     const [hkRes, usRes] = await Promise.allSettled([
-      hkSpecs.length > 0 ? sdk.quotes.hk(hkSpecs.map((s) => s.raw)) : Promise.resolve([]),
-      usSpecs.length > 0 ? sdk.quotes.us(usSpecs.map((s) => s.raw)) : Promise.resolve([]),
+      hkSpecs.length ? sdk.quotes.hk(hkSpecs.map(s => s.raw)) : Promise.resolve([]),
+      usSpecs.length ? sdk.quotes.us(usSpecs.map(s => s.raw)) : Promise.resolve([]),
     ]);
-
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
+    signal?.throwIfAborted();
     if (hkRes.status === 'fulfilled') {
+      const allowed = new Set(hkSpecs.map(spec => spec.canonical));
       for (const q of hkRes.value) {
-        const mapped = mapHkQuoteToGlobalRow(q);
-        if (mapped.price !== null) bySymbol.set(mapped.symbol, mapped);
+        const row = mapHkQuoteToGlobalRow(q);
+        if (allowed.has(row.symbol) && row.price !== null && !bySymbol.has(row.symbol)) bySymbol.set(row.symbol, row);
       }
-      for (const spec of hkSpecs) {
-        if (!bySymbol.has(spec.canonical)) fallbackSymbols.push(spec.canonical);
-      }
-    } else if (hkSpecs.length > 0) {
-      fallbackSymbols.push(...hkSpecs.map((s) => s.canonical));
     }
-
     if (usRes.status === 'fulfilled') {
+      const allowed = new Set(usSpecs.map(spec => spec.canonical));
       for (const q of usRes.value) {
-        const mapped = mapUsQuoteToGlobalRow(q);
-        if (mapped.price !== null) bySymbol.set(mapped.symbol, mapped);
-      }
-      for (const spec of usSpecs) {
-        if (!bySymbol.has(spec.canonical)) fallbackSymbols.push(spec.canonical);
-      }
-    } else if (usSpecs.length > 0) {
-      fallbackSymbols.push(...usSpecs.map((s) => s.canonical));
-    }
-
-    if (fallbackSymbols.length > 0) {
-      try {
-        const ind = await fetchIndependentGlobalQuotes(fallbackSymbols, signal);
-        for (const item of ind.items) {
-          if (!bySymbol.has(item.symbol)) bySymbol.set(item.symbol, item);
-        }
-        warnings.push(...ind.warnings);
-      } catch (err) {
-        if (signal?.aborted) throw err;
-        if (bySymbol.size === 0) throw err;
+        const row = mapUsQuoteToGlobalRow(q);
+        if (allowed.has(row.symbol) && row.price !== null && !bySymbol.has(row.symbol)) bySymbol.set(row.symbol, row);
       }
     }
-
+    if (unique.length && !bySymbol.size && primaryError) throw primaryError;
+    if (bySymbol.size < requested.size) warnings.push('部分标的行情不可用，请检查手机网络或系统代理后刷新。');
     const items = unique
       .map((sym) => parseIndependentSymbol(sym)?.canonical ?? sym)
       .flatMap((canon) => (bySymbol.has(canon) ? [bySymbol.get(canon)!] : []));
@@ -450,6 +434,14 @@ export async function fetchGlobalChart(
   const params = new URLSearchParams({ symbol, period });
   if (isNativeApp()) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    let primaryError: unknown;
+    try {
+      return await fetchIndependentGlobalChart(symbol, period, signal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      primaryError = err;
+    }
+    signal?.throwIfAborted();
     const spec = parseIndependentSymbol(symbol);
     if (spec && (spec.market === 'hk' || spec.market === 'us')) {
       try {
@@ -598,7 +590,7 @@ export async function fetchGlobalChart(
       }
     }
 
-    return fetchIndependentGlobalChart(symbol, period, signal);
+    throw primaryError;
   }
   return apiRequestJson<GlobalChartResponse>(
     `/api/market/global/chart?${params.toString()}`,

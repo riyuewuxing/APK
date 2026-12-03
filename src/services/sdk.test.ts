@@ -1,19 +1,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Capacitor } from '@capacitor/core';
 import { normalizeLargeOrderRatios } from '@/utils/format';
 import {
   buildBoardRoute,
   clearSdkCache,
+  getAllAShareQuotes,
   getBoardFundFlow,
   getBoardKlineWithMeta,
   getBoardSummary,
+  getDividendDetail,
   getFundFlow,
   getFundFlowRank,
   getIndividualFundFlow,
   getIndustryList,
   getKlineWithIndicators,
   getMarketFundFlow,
+  getNorthboundFlowSummary,
+  getNorthboundIndividual,
+  getPanelLargeOrder,
   getSectorFundFlowHistory,
   getSectorFundFlowRank,
+  getStockChanges,
+  getZTPool,
   normalizeBoardCode,
   sdk,
 } from './sdk';
@@ -241,12 +249,13 @@ describe('sdk market proxy adapters', () => {
         ok: false,
         status: 500,
         json: async () => ({ detail: 'upstream error' }),
+        text: async () => JSON.stringify({ detail: 'upstream error' }),
       });
     vi.stubGlobal('fetch', fetchMock);
 
     const stockFlow = await getIndividualFundFlow('600519', { period: 'daily' });
     const marketFlow = await getMarketFundFlow();
-    const failedList = await getIndustryList();
+    await expect(getIndustryList()).rejects.toThrow(/HTTP 500/);
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
       '/api/market/stocks/sh600519/fund-flow?period=daily'
@@ -254,7 +263,6 @@ describe('sdk market proxy adapters', () => {
     expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/market/fund-flow/market');
     expect(stockFlow[0]?.mainNetInflow).toBe(741446243.01);
     expect(marketFlow[0]?.mainNetInflow).toBe(-95219000000);
-    expect(failedList).toEqual([]);
     expect(emIndividualSpy).not.toHaveBeenCalled();
     expect(emMarketSpy).not.toHaveBeenCalled();
     expect(emIndustrySpy).not.toHaveBeenCalled();
@@ -341,5 +349,148 @@ describe('sdk market proxy adapters', () => {
     vi.stubGlobal('fetch', fetchMock);
     await fetchResearchCard('000001', undefined, 'fund');
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/research/000001?asset_type=fund');
+  });
+
+  it('routes northbound summary and market fund flow directly in native app without touching desktop behavior', async () => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const nbSpy = vi.spyOn(sdk.northbound, 'summary').mockResolvedValue([
+      {
+        date: '2026-12-03',
+        type: '005',
+        boardName: '北向资金',
+        direction: '北向资金',
+        status: '已收盘',
+        netBuyAmount: 0,
+        netInflow: 0,
+        remainAmount: 0,
+        upCount: 1200,
+        flatCount: 100,
+        downCount: 900,
+        indexCode: '000001',
+        indexName: '上证指数',
+        indexChangePercent: 0.5,
+      },
+    ]);
+    const ffSpy = vi.spyOn(sdk.fundFlow, 'market').mockResolvedValue([
+      {
+        date: '2026-12-03',
+        mainNetInflow: 12500000000,
+        mainNetInflowPercent: 1.5,
+        superLargeNetInflow: 8000000000,
+        superLargeNetInflowPercent: 1.0,
+        largeNetInflow: 4500000000,
+        largeNetInflowPercent: 0.5,
+        mediumNetInflow: -3000000000,
+        mediumNetInflowPercent: -0.4,
+        smallNetInflow: -9500000000,
+        smallNetInflowPercent: -1.1,
+        shClose: 3300,
+        shChangePercent: 0.5,
+        szClose: 10500,
+        szChangePercent: 0.8,
+      },
+    ]);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const nb = await getNorthboundFlowSummary();
+    const mf = await getMarketFundFlow();
+    expect(nb[0]?.boardName).toBe('北向资金');
+    expect(mf[0]?.mainNetInflow).toBe(12500000000);
+    expect(nbSpy).toHaveBeenCalledOnce();
+    expect(ffSpy).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Desktop keeps calling /api/market/stocks/all-quotes
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(false);
+    clearSdkCache();
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ complete: true, items: [] }),
+    });
+    await getAllAShareQuotes({ batchSize: 100, concurrency: 2 });
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('/api/market/stocks/all-quotes');
+  });
+
+  it('routes ztPool, stockChanges, largeOrder, dividends, and northboundIndividual directly on native app including empty results', async () => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const ztSpy = vi.spyOn(sdk.marketEvent, 'ztPool').mockResolvedValue([]);
+    const changesSpy = vi.spyOn(sdk.marketEvent, 'stockChanges').mockResolvedValue([]);
+    const largeOrderSpy = vi.spyOn(sdk.quotes, 'largeOrder').mockResolvedValue([]);
+    const dividendSpy = vi.spyOn(sdk.reference, 'dividendDetail').mockResolvedValue([]);
+    const nbIndSpy = vi.spyOn(sdk.northbound, 'individual').mockResolvedValue([]);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(getZTPool('zt')).resolves.toEqual([]);
+    await expect(getStockChanges('rocket_launch')).resolves.toEqual([]);
+    await expect(getPanelLargeOrder(['600519'])).resolves.toEqual([]);
+    await expect(getDividendDetail('600519')).resolves.toEqual([]);
+    await expect(getNorthboundIndividual('600519')).resolves.toEqual([]);
+
+    expect(ztSpy).toHaveBeenCalledOnce();
+    expect(changesSpy).toHaveBeenCalledOnce();
+    expect(largeOrderSpy).toHaveBeenCalledWith(['sh600519']);
+    expect(dividendSpy).toHaveBeenCalledWith('sh600519');
+    expect(nbIndSpy).toHaveBeenCalledWith('sh600519', undefined);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('falls back to Sina MoneyFlow endpoints on native app when Eastmoney fundFlow rank drops', async () => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    vi.spyOn(sdk.fundFlow, 'rank').mockRejectedValue(new Error('unexpected end of stream'));
+    vi.spyOn(sdk.fundFlow, 'sectorRank').mockRejectedValue(new Error('unexpected end of stream'));
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('MoneyFlow.ssl_bkzj_ssggzj')) {
+        return new Response(
+          JSON.stringify([
+            {
+              symbol: 'sz000034',
+              name: '神州数码',
+              trade: '28.3300',
+              changeratio: '0.0825373',
+              r0_net: '2243173568.7800',
+              r0_ratio: '0.343856',
+              r3_net: '29171841.7700',
+              r3_ratio: '0.00447175',
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('MoneyFlow.ssl_bkzj_bk')) {
+        return new Response(
+          JSON.stringify([
+            {
+              category: 'new_dzxx',
+              name: '电子信息',
+              avg_changeratio: '0.00758',
+              netamount: '2958050890.9800',
+              ratioamount: '0.01698',
+              ts_symbol: 'sz300386',
+              ts_name: '飞天诚信',
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      throw new Error('unexpected url: ' + url);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const stocks = await getFundFlowRank({ indicator: 'today' });
+    const sectors = await getSectorFundFlowRank({ sectorType: 'industry', indicator: 'today' });
+
+    expect(stocks).toHaveLength(1);
+    expect(stocks[0]?.code).toBe('sz000034');
+    expect(stocks[0]?.mainNetInflow).toBeCloseTo(2243173568.78, 2);
+    expect(stocks[0]?.changePercent).toBeCloseTo(8.25373, 4);
+    expect(sectors).toHaveLength(1);
+    expect(sectors[0]?.name).toBe('电子信息');
+    expect(sectors[0]?.mainNetInflow).toBeCloseTo(2958050890.98, 2);
+    expect(sectors[0]?.topStockCode).toBe('sz300386');
   });
 });

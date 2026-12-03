@@ -49,30 +49,39 @@ export function formatPercent(
  */
 export function formatChange(
   value: number | null | undefined,
-  showSign = true
+  showSign = true,
+  currency?: string
 ): string {
   if (value === null || value === undefined || isNaN(value)) {
     return '--';
   }
-  const fixed = value.toFixed(2) === '-0.00' ? '0.00' : value.toFixed(2);
-  const sign = showSign && value > 0 && fixed !== '0.00' ? '+' : '';
+  const curUp = (currency || '').trim().toUpperCase();
+  // 日元/韩元按整数；便士/美欧港 2 位；GBX 价格本身多为 1-3 位小数，保留 2 位即可。
+  const digits = curUp === 'JPY' || curUp === 'KRW' ? 0 : 2;
+  const fixedRaw = value.toFixed(digits);
+  const fixed = digits === 2 && fixedRaw === '-0.00' ? '0.00' : fixedRaw;
+  const sign = showSign && value > 0 && Number(fixed) !== 0 ? '+' : '';
   return `${sign}${fixed}`;
 }
 
 /**
  * 格式化成交量（手）
  */
-export function formatVolume(value: number | null | undefined): string {
+export function formatVolume(
+  value: number | null | undefined,
+  unit: 'lot' | 'share' = 'lot'
+): string {
   if (value === null || value === undefined || isNaN(value)) {
     return '--';
   }
+  const suffix = unit === 'share' ? '股' : '手';
   if (value >= 100000000) {
-    return `${(value / 100000000).toFixed(2)}亿`;
+    return `${(value / 100000000).toFixed(2)}亿${suffix}`;
   }
   if (value >= 10000) {
-    return `${(value / 10000).toFixed(2)}万`;
+    return `${(value / 10000).toFixed(2)}万${suffix}`;
   }
-  return value.toFixed(0);
+  return `${value.toFixed(0)}${unit === 'share' ? ' 股' : ''}`;
 }
 
 /**
@@ -271,7 +280,9 @@ export function formatMarketValueByCurrency(
     CNY: '¥',
   };
   const prefix = symMap[curUp] ?? '';
-  const effective = curUp === 'GBX' ? value / 100 : value;
+  // 实证：TradingView 仅 close 为便士(GBX)；market_cap_basic / Value.Traded 已是主币种(GBP)。
+  // 因此市值与成交额绝不按 GBX 再除 100（价格格式化仍走 formatCurrencyPrice 的 GBX 分支）。
+  const effective = value;
   if (curUp === 'JPY' || curUp === 'KRW') {
     if (effective >= 1e12) return `${prefix}${(effective / 1e12).toFixed(2)}兆`;
     if (effective >= 1e8) return `${prefix}${(effective / 1e8).toFixed(1)}亿`;
