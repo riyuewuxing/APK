@@ -70,8 +70,8 @@ function decode(market: OuterMarketId, raw: unknown, rates: FxReference | null, 
   if (aggregateRequired && (!Number.isFinite(marketCapBase) || !Number.isFinite(amountBase))) return null;
   return {symbol,raw_code:name,tv_symbol:exchange+':'+name,market,name:desc,en_name:desc,exchange,country,
     currency:priceCurrency,value_currency:valueCurrency,volume_unit:'share',currency_note:priceCurrency==='GBX'?'便士(GBX=0.01GBP)':'',
-    price,prev_close:prev,change_pct:change,volume:nonnegative(d[4]),market_cap:cap,amount,
-    market_cap_base:marketCapBase,amount_base:amountBase,pe_ttm:finite(d[13]),sector_key:sectorKey(sectorEn),
+    price,prev_close:prev,change_pct:change,volume:nonnegative(d[4]),market_cap:aggregateRequired?cap:null,amount:aggregateRequired?amount:null,
+    market_cap_base:aggregateRequired?marketCapBase:undefined,amount_base:aggregateRequired?amountBase:undefined,pe_ttm:finite(d[13]),sector_key:sectorKey(sectorEn),
     sector,industry,source:'tradingview_mobile'};
 }
 
@@ -161,8 +161,9 @@ async function scan(market:OuterMarketId,sort:string,limit:number,fetcher:typeof
   return result.data;
 }
 
-export async function fetchIndependentGlobalOverview(market:OuterMarketId,sort:GlobalSortBy='market_cap',limit=160,signal?:AbortSignal,force=false,fetcher:typeof fetch=fetch):Promise<GlobalMarketOverviewResponse>{
+export async function fetchIndependentGlobalOverview(market:OuterMarketId,sort:GlobalSortBy='market_cap',limit=160,signal?:AbortSignal,force=false,fetcher?:typeof fetch):Promise<GlobalMarketOverviewResponse>{
   if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+  if(!fetcher)throw Error('独立行情源未获准上线：待核实数据授权与金额单位');
   if(typeof navigator!=='undefined' && navigator.onLine===false)throw Error('设备未联网');
   const current=memory.get(market);
   if(!force&&current&&Date.now()-current.fetchedAt<TTL)return build(market,current,sort,limit,false);
@@ -176,7 +177,9 @@ export async function fetchIndependentGlobalOverview(market:OuterMarketId,sort:G
   try{const serialized=JSON.stringify(snapshot);if(serialized.length<=MAX_SNAPSHOT_CHARS)localStorage.setItem(key(market),serialized);}catch{/* public data persistence is optional */}
   return overview;
 }
-export function readIndependentGlobalSnapshot(market:OuterMarketId,sort:GlobalSortBy,limit:number):GlobalMarketOverviewResponse|null{
+export function readIndependentGlobalSnapshot(market:OuterMarketId,sort:GlobalSortBy,limit:number,fixtureOnly=false):GlobalMarketOverviewResponse|null{
+  // Experimental legacy snapshots have unverified monetary units. Retain, but never promote them into the app.
+  if(!fixtureOnly)return null;
   try{
     let raw:unknown=memory.get(market);
     if(!raw){const text=localStorage.getItem(key(market));if(!text||text.length>MAX_SNAPSHOT_CHARS)return null;raw=JSON.parse(text);}
