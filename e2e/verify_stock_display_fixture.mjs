@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 const pkg='com.riyuewuxing.touzizhuanjia';
 const adb=(...args)=>execFileSync('adb',args,{encoding:'utf8',timeout:30000}).trim();
@@ -153,6 +154,71 @@ try{
   const empty=await evaluate("Object.keys(localStorage).filter(k=>k.startsWith('mobile-stock-display-v1:')).length");
   if(empty!==0)throw Error('Stock display cache not cleared');
   if(await evaluate("Object.keys(localStorage).some(k=>k.startsWith('mobile-board-display-v1:')||k.startsWith('public-market-v1:/api/market/boards/'))"))throw Error('Board cache not cleared');
+  // All market assertions above ran with no workstation. Only now start an
+  // isolated loopback-only mock for the research-sync regression.
+  const mockToken='fixture-native-sync-token-0001';
+  const researchKeys=['/api/research/FIXTURE_ID?asset_type=stock','/api/research/FIXTURE_ID?asset_type=fund'];
+  const port=18502;
+  let acceptedRequests=0;
+  const server=createServer((req,res)=>{
+    const path=new URL(req.url,'http://127.0.0.1').pathname;
+    const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, Content-Type','Connection':'close'};
+    if(req.method==='OPTIONS'){res.writeHead(204,headers);res.end();return;}
+    const reply=(status,body)=>{res.writeHead(status,headers);res.end(JSON.stringify(body));};
+    if(path==='/api/health'){reply(200,{status:'ok',research_only:true,execution_allowed:false});return;}
+    if(path==='/api/mobile/offline-bundle'){
+      if(req.headers.authorization!=='Bearer '+mockToken){reply(401,{detail:'synthetic authorization required'});return;}
+      acceptedRequests++;
+      reply(200,{bundle_version:1,generated_at:new Date(Date.now()-3000).toISOString(),backend_commit:null,
+        entry_count:2,skipped_count:0,research_only:true,execution_allowed:false,
+        entries:Object.fromEntries(researchKeys.map((k,i)=>[k,{synthetic:true,kind:i===0?'stock':'fund'}]))});
+      return;
+    }
+    reply(404,{detail:'not part of this synthetic test'});
+  });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve)});
+  try{
+    adb('reverse','tcp:'+port,'tcp:'+port);
+    // Establish a synthetic pairing, never use the real desktop or any private credential.
+    const config={lanUrl:'http://127.0.0.1:'+port,remoteUrl:'',deviceToken:mockToken,autoWebBundleSync:false,
+      cacheScope:'host_v3_0123456789abcdef0123456789abcdef'};
+    await evaluate("localStorage.setItem('tz.mobile.connection.v1',"+JSON.stringify(JSON.stringify(config))+");true");
+    await evaluate("location.reload();true").catch(()=>{});
+    await wait("Boolean(document.querySelector('[data-testid=offline-sync-settings]'))",Boolean,30000);
+    const rowsExpr="(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('tz_offline_snapshots_v2',1);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});try{const rows=await new Promise((ok,no)=>{const r=db.transaction('snapshots','readonly').objectStore('snapshots').getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});return rows.filter(r=>"+JSON.stringify(researchKeys)+".includes(r.key)).map(r=>({key:r.key,scope:r.scope,kind:r.payload?.kind,synthetic:r.payload?.synthetic===true}))}finally{db.close()}})()";
+    const statsExpr="document.querySelector('[data-testid=offline-sync-stats]')?.innerText||''";
+    await evaluate("(()=>{const c=document.querySelector('[data-testid=offline-sync-settings]');const b=[...c.querySelectorAll('button')].find(e=>e.innerText.trim()==='同步研究成果');if(!b)throw Error('sync control missing');b.click();return true})()");
+    const saved=await wait(rowsExpr,x=>x?.length===2&&x.every(r=>r.synthetic&&r.scope===config.cacheScope),90000);
+    if(acceptedRequests!==1)throw Error('Expected exactly one authorized bundle request');
+    await wait(statsExpr,x=>x.includes('已持久化 2 项')&&!x.includes('最近全量同步 无'),15000);
+    shot('research-sync-native');
+    // Set typography using actual app controls before killing the process.
+    await click('[data-testid=global-font-trigger]');
+    await evaluate("(()=>{const c=document.querySelector('[data-testid=global-font-popover]');const b=[...c.querySelectorAll('button')].find(e=>e.innerText.includes('舒适'));if(!b)throw Error('font preset missing');b.click();return true})()");
+    await wait("document.documentElement.style.getPropertyValue('--font-scale')",x=>x==='1.15',10000);
+    await click('[data-testid=global-font-trigger]');
+    // Remove the only reachable workstation before force-stop; no external market network.
+    adb('reverse','--remove','tcp:'+port);
+    ws.close();ws=null;adb('shell','am','force-stop',pkg);
+    await connect();
+    await wait("navigator.onLine",x=>x===false,30000);
+    await evaluate("location.assign('/settings?tab=mobile')");
+    await wait(statsExpr,x=>x.includes('已持久化 2 项'),30000);
+    const restored=await wait(rowsExpr,x=>x?.length===2&&x.every(r=>r.synthetic&&r.scope===config.cacheScope),15000);
+    const fontAfter=await wait("document.documentElement.style.getPropertyValue('--font-scale')",x=>x==='1.15',10000);
+    shot('research-sync-native-restart');
+    // Clearing research must not touch an actual public cache fixture.
+    await evaluate("localStorage.setItem("+JSON.stringify(boardFixtures[0][0])+","+JSON.stringify(JSON.stringify(boardFixtures[0][1]))+");true");
+    await evaluate("(()=>{const c=document.querySelector('[data-testid=offline-sync-settings]');const b=[...c.querySelectorAll('button')].find(e=>e.innerText.trim()==='清除研究快照');if(!b)throw Error('clear control missing');b.click();return true})()");
+    await wait(rowsExpr,x=>x?.length===0,15000);
+    await wait(statsExpr,x=>x.includes('已持久化 0 项'),15000);
+    if(!await evaluate("Boolean(localStorage.getItem("+JSON.stringify(boardFixtures[0][0])+"))"))throw Error('Research clear erased public board');
+    report.nativeResearch={synthetic:true,authorizedRequests:acceptedRequests,saved,restored,fontAfter,cleared:true,publicBoardPreserved:true};
+    shot('research-sync-native-cleared');
+  }finally{
+    try{adb('reverse','--remove','tcp:'+port)}catch{}
+    server.closeAllConnections();server.close();
+  }
   report.passed=true;
 }catch(e){report.error=String(e?.stack??e);try{report.diagnostics=await evaluate("(()=>({origin:location.origin,href:location.href,now:Date.now(),online:navigator.onLine,native:window.Capacitor?.isNativePlatform?.(),keys:Object.keys(localStorage).filter(k=>k.startsWith('mobile-stock-display-v1:')),body:document.body.innerText.slice(0,1200)}))()")}catch{};throw e}
 finally{try{shot('final')}catch{};fs.writeFileSync(out+'/result.json',JSON.stringify(report,null,2));console.log('NATIVE_STOCK_FIXTURE_REPORT',JSON.stringify(report));ws?.close();}
