@@ -1247,28 +1247,33 @@ export function StockDetail() {
 
   const latestNorthboundHolding = northboundHoldings.at(-1) ?? null;
 
+  const timelineDisplayMatches = !nativeDisplay || (displayReceipts.timeline?.symbol === normalizedCode &&
+    (minutePeriod === '1' ? displayReceipts.timeline.kind === 'timeline' : displayReceipts.timeline.kind === 'minute' && displayReceipts.timeline.variant === minutePeriod));
+  const historyDisplayMatches = !nativeDisplay || (displayReceipts.history?.symbol === normalizedCode &&
+    displayReceipts.history.variant === klinePeriod + ':' + (klineAdjust || 'none'));
+
   const timelineChartOption = useMemo(
     () =>
       buildTimelineOption({
         minutePeriod,
-        timeline,
-        minuteKline,
+        timeline: timelineDisplayMatches ? timeline : null,
+        minuteKline: timelineDisplayMatches ? minuteKline : [],
         prevClose: quote?.prevClose,
         colors: chartColors,
       }),
-    [minuteKline, minutePeriod, quote?.prevClose, timeline, chartColors]
+    [timelineDisplayMatches, minuteKline, minutePeriod, quote?.prevClose, timeline, chartColors]
   );
 
   const klineChartOption = useMemo(
     () =>
       buildKlineOption({
-        data: klineData,
+        data: historyDisplayMatches ? klineData : [],
         overlays: selectedOverlays,
         oscillator: selectedOscillator,
         indicatorConfig: settings.indicatorConfig,
         colors: chartColors,
       }),
-    [klineData, selectedOscillator, selectedOverlays, settings.indicatorConfig, chartColors]
+    [historyDisplayMatches, klineData, selectedOscillator, selectedOverlays, settings.indicatorConfig, chartColors]
   );
 
   if (loading) {
@@ -1339,8 +1344,8 @@ export function StockDetail() {
       {nativeDisplay && (
         <div role="status" data-testid="stock-display-receipts"
           data-quote-source={displayReceipts.quote?.source ?? 'unavailable'}
-          data-timeline-source={displayReceipts.timeline?.source ?? 'unavailable'}
-          data-history-source={displayReceipts.history?.source ?? 'unavailable'}
+          data-timeline-source={timelineDisplayMatches ? displayReceipts.timeline?.source ?? 'unavailable' : 'unavailable'}
+          data-history-source={historyDisplayMatches ? displayReceipts.history?.source ?? 'unavailable' : 'unavailable'}
           style={{fontSize:12,color:'var(--text-secondary)',lineHeight:1.6,marginBottom:8}}>
           {(['quote','timeline','history'] as const).map(kind=>{
             const receipt=displayReceipts[kind];
@@ -1521,7 +1526,7 @@ export function StockDetail() {
               </div>
             }
           >
-            {klineAdjustNotice && (
+            {historyDisplayMatches && klineAdjustNotice && (
               <div className={styles.adjustNotice}>{klineAdjustNotice}</div>
             )}
             <div className={styles.chartContainerLarge}>
@@ -1573,8 +1578,8 @@ export function StockDetail() {
 
               <Card title="技术指标状态摘要">
                 {(() => {
-                  const lastBar = klineData.at(-1) as Record<string, unknown> | undefined;
-                  const prevBar = klineData.at(-6) as Record<string, unknown> | undefined;
+                  const lastBar = (historyDisplayMatches ? klineData : []).at(-1) as Record<string, unknown> | undefined;
+                  const prevBar = (historyDisplayMatches ? klineData : []).at(-6) as Record<string, unknown> | undefined;
                   const ma = (lastBar?.ma as Record<string, number | undefined> | undefined) ?? {};
                   const macd = (lastBar?.macd as Record<string, number | undefined> | undefined) ?? {};
                   const rsi = (lastBar?.rsi as Record<string, number | undefined> | undefined) ?? {};
