@@ -667,6 +667,44 @@ async function main() {
   await page.getByText('移动端连接与界面热更新').waitFor({ state: 'visible', timeout: 8000 });
   await visit('/settings', '12_settings.png');
 
+  // Synthetic backend bundle: inspect actual IndexedDB across reload and clear.
+  const fixtureKeys = ['/api/research/TEST_OFFLINE_STOCK?asset_type=stock', '/api/research/TEST_OFFLINE_FUND?asset_type=fund'];
+  await page.route('**/api/mobile/offline-bundle', route => route.fulfill({ json: {
+    bundle_version: 1, generated_at: new Date(Date.now()-1000).toISOString(), research_only: true,
+    execution_allowed: false, backend_commit: null, skipped_count: 0, entry_count: 2,
+    entries: Object.fromEntries(fixtureKeys.map((k,i)=>[k,{synthetic:true, index:i}]))
+  }}));
+  const inspectFixtures = () => page.evaluate(async keys => {
+    const db = await new Promise((resolve,reject)=>{ const req=indexedDB.open('tz_offline_snapshots_v2',1);
+      req.onsuccess=()=>resolve(req.result); req.onerror=()=>reject(req.error); });
+    try {
+      const rows = await new Promise((resolve,reject)=>{ const req=db.transaction('snapshots','readonly').objectStore('snapshots').getAll();
+        req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error); });
+      return rows.filter(r=>keys.includes(r.key)).map(r=>({key:r.key,scope:r.scope,synthetic:r.payload?.synthetic===true}));
+    } finally {db.close();}
+  },fixtureKeys);
+  await page.getByRole('button',{name:'同步研究成果',exact:true}).click();
+  await page.getByText('已保存 2 项研究快照',{exact:true}).waitFor({timeout:15000});
+  const beforeReload = await inspectFixtures();
+  await page.locator('[data-testid="offline-sync-settings"]').screenshot({path:path.join(outDir,'18_offline_sync.png')});
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('[data-testid="settings-segment-tabs"]').getByText('手机直连与OTA').click();
+  await page.locator('[data-testid="offline-sync-stats"]').waitFor({state:'visible'});
+  const afterReload = await inspectFixtures();
+  await page.evaluate(()=>localStorage.setItem('synthetic-public-market-sentinel','keep'));
+  await page.getByRole('button',{name:'清除研究快照',exact:true}).click();
+  let afterClear=await inspectFixtures();
+  for(let i=0;i<20&&afterClear.length;i++){await page.waitForTimeout(100);afterClear=await inspectFixtures();}
+  const sentinel=await page.evaluate(()=>localStorage.getItem('synthetic-public-market-sentinel'));
+  const offlineSyncCheck={beforeReload,afterReload,afterClear,sentinel,passed:
+    beforeReload.length===2 && afterReload.length===2 &&
+    beforeReload.every(r=>r.synthetic&&r.scope===beforeReload[0].scope) &&
+    afterReload.every(r=>r.synthetic&&r.scope===beforeReload[0].scope) &&
+    afterClear.length===0&&sentinel==='keep'};
+  if(!offlineSyncCheck.passed) throw new Error('IndexedDB offline sync verification failed');
+  console.log(JSON.stringify({offlineSyncCheck}));
+  await page.unroute('**/api/mobile/offline-bundle');
+
   const pairingResp = await fetch(`${args.baseUrl}/api/mobile/pairing`);
   const pairingJson = await pairingResp.json();
   await page.locator('#mobile-pairing-input').fill(pairingJson.pairing_code);
@@ -703,6 +741,7 @@ async function main() {
       crushedHeadingRoutes.length === 0 &&
       toastSafeOk &&
       fontScaleCheck.passed &&
+      offlineSyncCheck.passed &&
       screenshots.length >= 13,
     pageErrors,
     consoleErrors,
@@ -714,6 +753,7 @@ async function main() {
     crushedHeadingRoutes,
     toastCheck: { ok: toastSafeOk, box: toastBox, text: toastText },
     fontScaleCheck,
+    offlineSyncCheck,
     screenshots,
   };
 
