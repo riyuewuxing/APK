@@ -1,11 +1,11 @@
 import { useContext, useEffect } from 'react';
 import { BoardDataContext } from './boardDataValueContext';
 
-export function useBoardData(enabled=true) {
+export function useBoardData() {
   const context = useContext(BoardDataContext);
   const subscribe = context?.subscribe;
 
-  useEffect(() => enabled?subscribe?.():undefined, [subscribe,enabled]);
+  useEffect(() => subscribe?.(), [subscribe]);
 
   if (!context) {
     throw new Error('useBoardData must be used within BoardDataProvider');

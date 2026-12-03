@@ -17,8 +17,6 @@ import type { HeatmapConfig } from '@/types';
 import { LazyEChart } from '@/components/charts/LazyEChart';
 import { getChartColors, withAlpha, type ChartColors } from '@/components/charts/chartTheme';
 import { resolveHeatmapControls } from './heatmapHelpers';
-import {useThsHeatmap} from './useThsHeatmap';
-import {ThsBoardDrilldown} from './ThsBoardDrilldown';
 import styles from './Heatmap.module.css';
 
 // 维度选项
@@ -97,16 +95,11 @@ export function Heatmap() {
   const { theme, preset } = useTheme();
 
   // 使用共享的板块数据（优化：避免重复请求）
-  const licensed=useThsHeatmap(settings.heatmapConfig.dimension);
-  const { industryList:legacyIndustry, conceptList:legacyConcept, loading:legacyLoading, boardStatus } = useBoardData(!licensed.enabled);
-  const industryList=licensed.enabled?licensed.rows:legacyIndustry;
-  const conceptList=licensed.enabled?licensed.rows:legacyConcept;
-  const boardLoading=licensed.enabled?licensed.loading:legacyLoading;
-  const [drill,setDrill]=useState<{code:string;name:string;generation:number;kind:string}|null>(null);
+  const { industryList, conceptList, loading: boardLoading, boardStatus } = useBoardData();
 
   const config = settings.heatmapConfig;
   const colorMode = settings.colorMode;
-  const activeBoardStatus = licensed.enabled?licensed.status:config.dimension === 'industry' || config.dimension === 'concept' ? boardStatus?.[config.dimension] : undefined;
+  const activeBoardStatus = config.dimension === 'industry' || config.dimension === 'concept' ? boardStatus?.[config.dimension] : undefined;
 
   // tooltip 与瓦片同一套涨跌配色，跟随 colorMode 与 preset
   const chartColors = useMemo(
@@ -405,10 +398,9 @@ export function Heatmap() {
   }, [treemapData, chartColors]);
 
   // 点击处理
-  const handleChartClick = (params: { data?: { code?: string; name?:string } }) => {
+  const handleChartClick = (params: { data?: { code?: string } }) => {
     const data = params.data;
     if (!data?.code) return;
-    if(licensed.enabled){if(!data.code.startsWith('hithink_'+config.dimension+'_'))return;setDrill({code:data.code,name:data.name??data.code,generation:licensed.generation,kind:config.dimension});return;}
 
     if (config.dimension === 'industry') {
       navigate(buildBoardRoute('industry', data.code));
@@ -486,9 +478,9 @@ export function Heatmap() {
         {activeBoardStatus && (activeBoardStatus.receipt || activeBoardStatus.failed) && (
           <div data-testid="board-market-source" data-kind={config.dimension} data-source={activeBoardStatus.receipt?.source ?? "unavailable"} data-retrieved-at={activeBoardStatus.receipt?.retrievedAt ?? ""} role="status" style={{ padding: '6px 12px', fontSize: '12px', color: 'var(--text-secondary)' }}>
             {activeBoardStatus.receipt && (
-              <span>{activeBoardStatus.receipt.provider==='hithink_finance' ? '同花顺官方 · 手机直连 · 有效板块 '+activeBoardStatus.receipt.displayedCount+'/'+activeBoardStatus.receipt.expectedCount+' · 行情可能延迟' : activeBoardStatus.receipt.source === 'mobile' ? '手机联网 · 行情可能延迟' : activeBoardStatus.receipt.source === 'snapshot' ? '离线快照 · 非实时' : '电脑转发 · 行情可能延迟'} · 获取时间 {new Date(activeBoardStatus.receipt.retrievedAt).toLocaleString()}</span>
+              <span>{activeBoardStatus.receipt.source === 'mobile' ? '手机联网 · 行情可能延迟' : activeBoardStatus.receipt.source === 'snapshot' ? '离线快照 · 非实时' : '电脑转发 · 行情可能延迟'} · 获取时间 {new Date(activeBoardStatus.receipt.retrievedAt).toLocaleString()}</span>
             )}
-            {activeBoardStatus.failed && <span> · {licensed.enabled?'本次刷新失败，行情暂不可用':'本次刷新失败，可能显示旧数据'}</span>}
+            {activeBoardStatus.failed && <span> · 本次刷新失败，可能显示旧数据</span>}
           </div>
         )}
         <div className={styles.chartWrapper} data-testid="market-chart-frame" data-chart-key={config.dimension} data-chart-count={treemapData.length}>
@@ -508,7 +500,6 @@ export function Heatmap() {
         </div>
       </div>
 
-      {licensed.enabled&&drill?.generation===licensed.generation&&drill.kind===config.dimension&&<ThsBoardDrilldown key={drill.code+':'+drill.generation} code={drill.code} name={drill.name} generation={drill.generation} onClose={()=>setDrill(null)}/>}
       {/* 图例 */}
       <div className={styles.legend}>
         <div className={styles.legendBar}>
