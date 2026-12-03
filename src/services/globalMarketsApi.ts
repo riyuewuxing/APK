@@ -6,6 +6,7 @@
 import { apiRequestJson } from './apiClient';
 import { isNativeApp } from '@/platform/runtime';
 import { fetchIndependentGlobalOverview, readIndependentGlobalSnapshot, independentBoardFromOverview } from './independentGlobalMarket';
+import { fetchIndependentGlobalQuotes, fetchIndependentGlobalChart, searchIndependentGlobalSymbols } from './independentGlobalStock';
 
 export type GlobalMarketId = 'cn' | 'hk' | 'us' | 'jp' | 'kr' | 'eu';
 export type OuterMarketId = Exclude<GlobalMarketId, 'cn'>;
@@ -285,6 +286,14 @@ export function fetchGlobalQuotes(
   signal?: AbortSignal
 ): Promise<GlobalQuotesResponse> {
   const params = new URLSearchParams({ symbols: symbols.join(',') });
+  if (isNativeApp()) {
+    return fetchIndependentGlobalQuotes(symbols, signal).catch(error => {
+      if (signal?.aborted) throw error;
+      return apiRequestJson<GlobalQuotesResponse>(
+        `/api/market/global/quotes?${params.toString()}`, {signal, timeoutMs:8000, fallbackToCache:false}
+      );
+    });
+  }
   return apiRequestJson<GlobalQuotesResponse>(
     `/api/market/global/quotes?${params.toString()}`,
     { signal }
@@ -297,6 +306,17 @@ export function fetchGlobalChart(
   signal?: AbortSignal
 ): Promise<GlobalChartResponse> {
   const params = new URLSearchParams({ symbol, period });
+  if (isNativeApp()) {
+    return fetchIndependentGlobalChart(symbol, period, signal).catch(async error => {
+      if (signal?.aborted) throw error;
+      let fromCache = false;
+      const result = await apiRequestJson<GlobalChartResponse>(
+        `/api/market/global/chart?${params.toString()}`, {signal, timeoutMs:8000, onCacheFallback:()=>{fromCache=true;}}
+      );
+      if (!(period==='timeline'?result.data?.length:result.bars?.length)) throw error;
+      return fromCache ? {...result,stale:true,warnings:[...result.warnings,'电脑历史图表快照 · 非实时']} : result;
+    });
+  }
   return apiRequestJson<GlobalChartResponse>(
     `/api/market/global/chart?${params.toString()}`,
     { signal }
@@ -309,6 +329,21 @@ export function searchGlobalSymbols(
   signal?: AbortSignal
 ): Promise<GlobalSearchResponse> {
   const params = new URLSearchParams({ q: query, limit: String(limit) });
+  if (isNativeApp()) {
+    return searchIndependentGlobalSymbols(query, limit, signal).then(async result=>{
+      if(result.items.length || !query.trim() || signal?.aborted)return result;
+      try{
+        return await apiRequestJson<GlobalSearchResponse>(
+          `/api/market/global/search?${params.toString()}`, {signal,timeoutMs:8000,fallbackToCache:false}
+        );
+      }catch(error){if(signal?.aborted)throw error;return result;}
+    },error=>{
+      if(signal?.aborted)throw error;
+      return apiRequestJson<GlobalSearchResponse>(
+        `/api/market/global/search?${params.toString()}`, {signal,timeoutMs:8000,fallbackToCache:false}
+      );
+    });
+  }
   return apiRequestJson<GlobalSearchResponse>(
     `/api/market/global/search?${params.toString()}`,
     { signal }
