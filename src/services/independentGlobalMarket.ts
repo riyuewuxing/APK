@@ -182,3 +182,10 @@ export function independentBoardFromOverview(overview:GlobalMarketOverviewRespon
   return {market:overview.market,sector_key:sectorKey,sector_name:board.name,as_of_bj:overview.as_of_bj,session:overview.session,
     items:items.slice(0,Math.max(1,Math.min(500,limit))),total_count:items.length,stale:overview.stale,warnings:overview.warnings,research_only:true,execution_allowed:false};
 }
+
+export function clearIndependentGlobalSnapshots(): void {
+  memory.clear();
+  for (const market of Object.keys(SPECS) as OuterMarketId[]) {
+    try { localStorage.removeItem(key(market)); } catch { /* storage unavailable */ }
+  }
+}
