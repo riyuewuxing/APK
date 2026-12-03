@@ -18,6 +18,10 @@ import {
   type BoardSummaryMeta,
 } from '@/services/sdk';
 import { watchlistActions } from '@/services/watchlistStore';
+import { isNativeApp } from '@/platform/runtime';
+import { isSinaBoardCode } from '@/services/sinaBoardMarket';
+import { getMobileMarketReadReceipt, type MarketReceipt } from '@/services/mobileMarketRouting';
+import { observeBoardDisplay, type BoardDisplayRow } from '@/services/boardDisplaySnapshot';
 import { useBoardData, useAppSettings } from '@/contexts';
 import { useIsInWatchlist, useTheme } from '@/hooks';
 import {
@@ -56,7 +60,7 @@ export function BoardDetail() {
   const { type, code } = useParams<{ type: 'industry' | 'concept'; code: string }>();
   const navigate = useNavigate();
   const toast = useToast();
-  const { industryList, conceptList, loading: boardLoading } = useBoardData();
+  const { industryList, conceptList, loading: boardLoading, boardStatus } = useBoardData();
   const { theme, preset } = useTheme();
   const { settings } = useAppSettings();
   const chartColors = useMemo(
@@ -65,7 +69,8 @@ export function BoardDetail() {
   );
 
   // 数据状态
-  const [constituents, setConstituents] = useState<(IndustryBoardConstituent | ConceptBoardConstituent)[]>([]);
+  const [constituents, setConstituents] = useState<(IndustryBoardConstituent | ConceptBoardConstituent | BoardDisplayRow)[]>([]);
+  const [constituentReceipt, setConstituentReceipt] = useState<MarketReceipt>();
   const [klineData, setKlineData] = useState<(IndustryBoardKline | ConceptBoardKline)[]>([]);
   const [klineSourceLabel, setKlineSourceLabel] = useState<string | null>(null);
   const [spotData, setSpotData] = useState<(IndustryBoardSpot | ConceptBoardSpot)[]>([]);
@@ -80,6 +85,7 @@ export function BoardDetail() {
   const boardType: 'industry' | 'concept' = type === 'industry' ? 'industry' : 'concept';
   const isIndustry = boardType === 'industry';
   const normalizedCode = useMemo(() => (code ? normalizeBoardCode(code) : ''), [code]);
+  const nativeBoardDisplay = isNativeApp() && isSinaBoardCode(normalizedCode) && normalizedCode.startsWith(isIndustry ? 'hangye_' : 'gn_');
 
   const boardInfo = useMemo(() => {
     if (!normalizedCode) return null;
@@ -91,11 +97,11 @@ export function BoardDetail() {
     if (!boardInfo && !summaryMeta) return null;
     return {
       ...(boardInfo ?? {}),
-      ...(summaryMeta ?? {}),
-      name: summaryMeta?.name ?? boardInfo?.name,
-      code: summaryMeta?.code ?? boardInfo?.code,
+      ...(nativeBoardDisplay && boardInfo ? {} : (summaryMeta ?? {})),
+      name: nativeBoardDisplay && boardInfo ? boardInfo.name : summaryMeta?.name ?? boardInfo?.name,
+      code: nativeBoardDisplay && boardInfo ? boardInfo.code : summaryMeta?.code ?? boardInfo?.code,
     };
-  }, [boardInfo, summaryMeta]);
+  }, [boardInfo, summaryMeta, nativeBoardDisplay]);
 
   const fundFlowHistory = useMemo(
     () => (fundFlowState?.dailyHistory ?? []).slice(-30),
@@ -107,14 +113,21 @@ export function BoardDetail() {
   const fetchConstituents = useCallback(async () => {
     if (!normalizedCode) return;
     try {
-      const data = isIndustry
-        ? await getIndustryConstituents(normalizedCode)
-        : await getConceptConstituents(normalizedCode);
-      setConstituents(data);
+      const load = () => isIndustry ? getIndustryConstituents(normalizedCode) : getConceptConstituents(normalizedCode);
+      if (nativeBoardDisplay) {
+        const observed = await observeBoardDisplay(boardType, normalizedCode, async () => ({
+          rows: await load(),
+          receipt: getMobileMarketReadReceipt(`/api/market/boards/${boardType}/${encodeURIComponent(normalizedCode)}/constituents`),
+        }));
+        setConstituents(observed.rows);
+        setConstituentReceipt(observed.receipt);
+      } else {
+        setConstituents(await load());
+      }
     } catch (error) {
       console.error('Fetch constituents error:', error);
     }
-  }, [isIndustry, normalizedCode]);
+  }, [isIndustry, normalizedCode, nativeBoardDisplay, boardType]);
 
   // 加载 K 线（含官方指数 / 成分股合成标识）
   const fetchKline = useCallback(async () => {
@@ -156,6 +169,14 @@ export function BoardDetail() {
   const loadAll = useEffectEvent(async () => {
     setLoading(true);
     setShowAllConstituents(false);
+    if (nativeBoardDisplay) {
+      setLoading(false);
+      void fetchConstituents();
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        void Promise.allSettled([fetchSummaryAndSpot(),fetchFundFlowHistory(),fetchKline()]);
+      }
+      return;
+    }
     await Promise.all([
       fetchConstituents(),
       fetchSummaryAndSpot(),
@@ -171,7 +192,7 @@ export function BoardDetail() {
 
   // 周期变化时重新加载 K 线（不触发全页 loading）
   const reloadKline = useEffectEvent(() => {
-    if (!loading && code) {
+    if (!loading && code && !(nativeBoardDisplay && typeof navigator !== 'undefined' && navigator.onLine === false)) {
       fetchKline();
     }
   });
@@ -419,6 +440,10 @@ export function BoardDetail() {
           </div>
         </div>
       </motion.header>
+      {nativeBoardDisplay && <div role="status" data-testid="board-detail-source" style={{fontSize:12,lineHeight:1.6,marginBottom:8}}>
+        {boardInfo ? (boardStatus?.[boardType]?.receipt?.source === 'snapshot' || boardStatus?.[boardType]?.failed ? '板块：历史快照 · 非实时' : '板块：最近读取 · 时效以数据源为准') : '板块：电脑摘要或未核验来源'}
+        {boardInfo && boardStatus?.[boardType]?.receipt && ' · 读取时间 '+new Date(boardStatus[boardType]!.receipt!.retrievedAt).toLocaleString('zh-CN')}
+      </div>}
 
       <div className={styles.content}>
         {/* K线图 */}
@@ -543,6 +568,9 @@ export function BoardDetail() {
 
         {/* 成分股 */}
         <Card title={`成分股 (${constituents.length})`}>
+          {nativeBoardDisplay && <div data-testid="board-constituent-source" data-source={constituentReceipt?.source ?? 'unknown'} role="status" className={styles.cardSourceTag}>
+            {constituentReceipt ? (constituentReceipt.source === 'snapshot' ? '手机历史成分股快照 · 非实时' : constituentReceipt.source === 'mobile' ? '手机读取 · 时效以数据源为准' : '电脑读取 · 时效以数据源为准')+' · '+new Date(constituentReceipt.retrievedAt).toLocaleString('zh-CN') : constituents.length ? '成分股来源时间未核验' : '暂未取得成分股'}
+          </div>}
           <div className={styles.stockTable}>
             <div className={styles.tableHeader}>
               <span className={styles.colRank}>排名</span>
