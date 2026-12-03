@@ -221,13 +221,26 @@ export function fetchGlobalMarketOverview(
     limit: String(limit),
   });
   if (isNativeApp()) {
+    if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const local = readIndependentGlobalSnapshot(market, sortBy, limit);
+      if (local) return Promise.resolve(local);
+    }
     return fetchIndependentGlobalOverview(market, sortBy, limit, signal, force).catch(async error => {
       if (signal?.aborted) throw error;
       try {
+        let usedBackendCache = false;
         const backend = await apiRequestJson<GlobalMarketOverviewResponse>(
-          `/api/market/global/overview?${params.toString()}`, { signal, timeoutMs: 8000 }
+          `/api/market/global/overview?${params.toString()}`, { signal, timeoutMs: 8000, onCacheFallback: () => { usedBackendCache = true; } }
         );
-        if (backend.status === 'OK' && backend.stocks.length > 0) return backend;
+        if (backend.market === market && backend.status === 'OK' && backend.stocks.length > 0) {
+          if (usedBackendCache || backend.stale) {
+            const local = readIndependentGlobalSnapshot(market, sortBy, limit);
+            if (local) return local;
+            return {...backend, stale:true, session:{...backend.session,label:'电脑历史快照'}, warnings:[...backend.warnings,'电脑历史快照 · 非实时；保留原始行情时间。']};
+          }
+          return backend;
+        }
       } catch (backendError) {
         if (signal?.aborted) throw backendError;
       }
