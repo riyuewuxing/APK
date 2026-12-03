@@ -1,98 +1,12 @@
-name: Mobile market SDK candidate probe
-
+# Previous live-source experiment preserved in Git history and completed Actions records.
+name: Archived mobile-market-probe
 on:
-  push:
-    branches: [sol/mobile-independent-market-20261203]
-    paths: ['.github/workflows/mobile-market-probe.yml']
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  sdk-candidate:
-    if: ${{ github.event.repository.visibility == 'public' && github.ref == 'refs/heads/sol/mobile-independent-market-20261203' }}
+  archived:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 1
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-        with:
-          version: '10.34.4'
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - name: Resolve exact candidate lockfile from registry
-        run: |
-          pnpm add --lockfile-only --ignore-scripts --save-exact stock-sdk@2.4.2
-          git diff -- package.json pnpm-lock.yaml
-          pnpm install --frozen-lockfile
-      - name: Candidate regression and build
-        run: |
-          pnpm test
-          pnpm build
-      - name: Bounded live upstream observations (Node, not Android)
-        run: |
-          timeout 150s node --input-type=module <<'JS'
-          import { StockSDK } from 'stock-sdk';
-          const sdk = new StockSDK({ timeout: 8000, retry: { maxRetries: 0, baseDelay: 1000, maxDelay: 1000, backoffMultiplier: 2 } });
-          const results = await Promise.allSettled([
-            sdk.board.industry.list(), sdk.board.concept.list(), sdk.quotes.cn(['600519', '000001'])
-          ]);
-          const names = ['industry', 'concept', 'quotes'];
-          const evidence = results.map((r, i) => {
-            const rows = r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : [];
-            return {name: names[i], status: r.status, count: rows.length, first: rows.length ? {code: rows[0].code, changePercent: rows[0].changePercent} : null, error: r.status === 'rejected' ? String(r.reason).slice(0, 180) : null};
-          });
-          console.log(JSON.stringify({checkedAt: new Date().toISOString(), evidence}, null, 2));
-          if (evidence.some(x => !x.count)) process.exitCode = 1;
-          JS
-
-  sina-board-observation:
-    if: ${{ github.event.repository.visibility == 'public' && github.ref == 'refs/heads/sol/mobile-independent-market-20261203' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - name: Check independent HTTPS provider schema and availability
-        run: |
-          node --input-type=module <<'JS'
-          for (const kind of ['industry','class']) {
-            const url = 'https://money.finance.sina.com.cn/q/view/newFLJK.php?param=' + kind;
-            try {
-              const r = await fetch(url, { signal: AbortSignal.timeout(12000), redirect: 'error', headers: { Accept: 'text/plain, application/javascript, */*' } });
-              const data = new Uint8Array(await r.arrayBuffer());
-              const ct = r.headers.get('content-type');
-              const utf8 = new TextDecoder('utf-8', {fatal: true});
-              let body;
-              try { body = utf8.decode(data); } catch { body = new TextDecoder('gb18030').decode(data); }
-              console.log(JSON.stringify({kind, url, status:r.status, contentType:ct, bytes:data.length, prefix:body.slice(0, 480), suffix:body.slice(-60)}));
-              if (!r.ok || data.length < 500 || !body.includes('{')) process.exitCode = 1;
-            } catch(e) {
-              console.log(JSON.stringify({kind, error:String(e), cause:String(e.cause ?? '')}));
-              process.exitCode = 1;
-            }
-          }
-          JS
-
-      - name: Probe bounded Sina constituent response
-        run: |
-          node --input-type=module <<'JS'
-          for (const node of ['hangye_ZA01','gn_hwqc']) {
-            try {
-              const base = 'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/';
-              const countRes = await fetch(base+'Market_Center.getHQNodeStockCount?node='+encodeURIComponent(node), { signal: AbortSignal.timeout(10000), redirect:'error' });
-              const count = await countRes.text();
-              const q = new URLSearchParams({page:'1',num:'80',sort:'symbol',asc:'1',node,symbol:'',_s_r_a:'page'});
-              const resp = await fetch(base+'Market_Center.getHQNodeData?'+q.toString(), {signal:AbortSignal.timeout(10000),redirect:'error'});
-              const data = new Uint8Array(await resp.arrayBuffer());
-              let body; try { body = new TextDecoder('utf-8',{fatal:true}).decode(data); } catch {body = new TextDecoder('gb18030').decode(data);}
-              console.log(JSON.stringify({node,countStatus:countRes.status,count:count.slice(0,60),status:resp.status,contentType:resp.headers.get('content-type'),bytes:data.length,prefix:body.slice(0,520)}));
-              if (!resp.ok || !countRes.ok || !data.length || !body.startsWith('[')) process.exitCode=1;
-            } catch(e){console.log(JSON.stringify({node,error:String(e),cause:String(e.cause??'')}));process.exitCode=1;}
-          }
-          JS
+      - run: echo "Archived. No automated requests to unreviewed providers. Use the authorized provider acceptance workflow."
