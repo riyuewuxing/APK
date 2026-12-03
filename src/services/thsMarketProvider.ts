@@ -11,8 +11,11 @@
 export type ThsBoardKind = 'industry' | 'concept';
 export type ThsFailure = 'INPUT' | 'AUTH' | 'ENTITLEMENT' | 'RATE_LIMIT' | 'HTTP' | 'NETWORK' | 'SCHEMA' | 'COVERAGE' | 'ABORTED';
 export class ThsMarketError extends Error {
-  constructor(readonly kind: ThsFailure, readonly businessCode?: number) {
+  readonly kind: ThsFailure;
+  readonly businessCode?: number;
+  constructor(kind: ThsFailure, businessCode?: number) {
     super('同花顺行情：'+kind); this.name='ThsMarketError';
+    this.kind=kind; this.businessCode=businessCode;
   }
 }
 type Dict=Record<string,unknown>;
