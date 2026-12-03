@@ -24,6 +24,7 @@ describe('independent individual public market data',()=>{
     expect(x.items.map(r=>r.symbol)).toEqual(['usTSM','hk00700','euAZN.L','usAAPL']);
     expect(x.items[2]).toMatchObject({currency:'GBX',value_currency:'GBP',price:100,source:'tradingview_mobile_quote'});
     expect(x.execution_allowed).toBe(false);
+    expect(x.items.every(r=>r.market_cap===null&&r.amount===null)).toBe(true);
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
   it('does not replace an unavailable symbol with a wrong exchange',async()=>{
@@ -60,6 +61,9 @@ describe('independent individual public market data',()=>{
     const result=decodeIndependentChart(parseIndependentSymbol('hk00700')!,'daily',x);
     expect(result.bars?.length).toBe(2);
     expect(result.warnings.some(w=>w.includes('2 条无效'))).toBe(true);
+  });
+  it('does not call unapproved default endpoints',async()=>{
+    await expect(fetchIndependentGlobalChart('usAAPL','daily')).rejects.toThrow('未获准上线');
   });
   it('respects cancellation and empty/failed sources',async()=>{
     const c=new AbortController();c.abort();const f=vi.fn(async()=>response({data:[]}));
