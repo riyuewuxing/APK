@@ -2,7 +2,7 @@ name: Independent mobile market acceptance
 on:
   push:
     branches: [sol/mobile-independent-market-20261203]
-    paths: ['.github/workflows/mobile-market-acceptance.yml','src/services/**','src/contexts/BoardDataContext.tsx','src/pages/Heatmap/Heatmap.tsx']
+    paths: ['.github/workflows/mobile-market-acceptance.yml','src/services/**','src/contexts/BoardDataContext.tsx','src/pages/Heatmap/Heatmap.tsx','src/pages/MarketsHub/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,5 +32,21 @@ jobs:
             const rows = await fetchSinaBoardConstituents(code);
             if (!rows.length) throw Error('Empty constituents '+code);
             console.log(JSON.stringify({code,count:rows.length,first:rows[0]}));
+          }
+          JS
+
+      - name: Actual five-market adapter and aggregation without workstation
+        run: |
+          node --input-type=module <<'JS'
+          import { fetchIndependentGlobalOverview, independentBoardFromOverview } from './src/services/independentGlobalMarket.ts';
+          for(const market of ['hk','us','jp','kr','eu']){
+            const data=await fetchIndependentGlobalOverview(market,'market_cap',500,undefined,true);
+            if(data.stocks.length!==data.summary.total_count || data.stocks.length<10 || !data.sectors.length || data.execution_allowed)throw Error('Invalid '+market);
+            if(!data.stocks.every(r=>r.market===market && Number.isFinite(r.market_cap_base) && Number.isFinite(r.change_pct)))throw Error('Invalid normalized stock '+market);
+            const totals=data.sectors.reduce((n,s)=>n+s.constituent_count,0);
+            if(totals!==data.stocks.length)throw Error('Sector coverage mismatch '+market);
+            const details=independentBoardFromOverview(data,data.sectors[0].board_code,500);
+            if(details.items.length!==data.sectors[0].constituent_count)throw Error('Incomplete drilldown '+market);
+            console.log(JSON.stringify({market,source:data.mobile_source,stocks:data.stocks.length,sectors:data.sectors.length,topSector:details.sector_name,topSectorCount:details.total_count,currency:data.currency,actualCurrencies:[...new Set(data.stocks.map(r=>r.currency))],asOf:data.as_of_bj,warnings:data.warnings}));
           }
           JS
