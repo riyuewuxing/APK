@@ -1,0 +1,51 @@
+name: Mobile market SDK candidate probe
+
+on:
+  push:
+    branches: [sol/mobile-independent-market-20261203]
+    paths: ['.github/workflows/mobile-market-probe.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sdk-candidate:
+    if: ${{ github.event.repository.visibility == 'public' && github.ref == 'refs/heads/sol/mobile-independent-market-20261203' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: '10.34.4'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Resolve exact candidate lockfile from registry
+        run: |
+          pnpm add --lockfile-only --ignore-scripts --save-exact stock-sdk@2.4.2
+          git diff -- package.json pnpm-lock.yaml
+          pnpm install --frozen-lockfile
+      - name: Candidate regression and build
+        run: |
+          pnpm test
+          pnpm build
+      - name: Bounded live upstream observations (Node, not Android)
+        run: |
+          timeout 150s node --input-type=module <<'JS'
+          import { StockSDK } from 'stock-sdk';
+          const sdk = new StockSDK({ timeout: 8000, retry: { maxRetries: 0, baseDelay: 1000, maxDelay: 1000, backoffMultiplier: 2 } });
+          const results = await Promise.allSettled([
+            sdk.board.industry.list(), sdk.board.concept.list(), sdk.quotes.cn(['600519', '000001'])
+          ]);
+          const names = ['industry', 'concept', 'quotes'];
+          const evidence = results.map((r, i) => {
+            const rows = r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : [];
+            return {name: names[i], status: r.status, count: rows.length, first: rows.length ? {code: rows[0].code, changePercent: rows[0].changePercent} : null, error: r.status === 'rejected' ? String(r.reason).slice(0, 180) : null};
+          });
+          console.log(JSON.stringify({checkedAt: new Date().toISOString(), evidence}, null, 2));
+          if (evidence.some(x => !x.count)) process.exitCode = 1;
+          JS
