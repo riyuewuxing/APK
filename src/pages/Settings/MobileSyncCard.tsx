@@ -598,7 +598,7 @@ export function MobileSyncCard() {
               <div className={styles.otaBox} data-testid="public-market-cache-settings">
                 <div className={styles.settingInfo}>
                   <span className={styles.settingLabel}>手机独立公共行情快照</span>
-                  <span className={styles.settingDesc}>当前可用的 A 股板块历史快照 {publicStats.count}/2 组，约 {(publicStats.approximateBytes / (1024 * 1024)).toFixed(2)} MB。与电脑研究成果缓存分开管理。外围实验快照已隔离 {publicStats.quarantinedCount} 组，等待数据源准入及金额单位核验。</span>
+                  <span className={styles.settingDesc}>当前可用的 A 股板块历史快照 {publicStats.count}/2 组，约 {(publicStats.approximateBytes / (1024 * 1024)).toFixed(2)} MB。个股报价及图表快照 {publicStats.stockCount} 项，约 {(publicStats.stockBytes / (1024 * 1024)).toFixed(2)} MB。与电脑研究成果缓存分开管理。外围实验快照已隔离 {publicStats.quarantinedCount} 组，等待数据源准入及金额单位核验。</span>
                   {publicStats.newest !== null && <span className={styles.settingDesc}>最近保存：{new Date(publicStats.newest).toLocaleString('zh-CN', { hour12:false })}</span>}
                 </div>
                 <div className={styles.mobileActionRow}>
