@@ -88,6 +88,21 @@ function handleExternalQuoteRoute(route) {
     });
     return route.fulfill({status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({data})});
   }
+  if (host === 'scanner.tradingview.com' && u.pathname === '/global/scan') {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const requested = route.request().postDataJSON()?.symbols?.tickers ?? [];
+    const data = requested.includes('KRX:005930') ? [{s: 'KRX:005930', d: ['005930', 'Samsung Electronics', 10000, 2, 1000, 1e12, 'Electronic Technology', 'Semiconductors', '电子科技', '半导体', 'KRX', 'KRW', 1e8, 10, 'South Korea', 'stock', 9800, 200]}] : [];
+    return route.fulfill({status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({data})});
+  }
+  if (host === 'query1.finance.yahoo.com' && u.pathname === '/v8/finance/chart/005930.KS') {
+    const intraday = !['1d', '1wk'].includes(u.searchParams.get('interval'));
+    const step = intraday ? 60 : u.searchParams.get('interval') === '1wk' ? 604800 : 86400;
+    const start = Date.parse('2026-11-13T00:00:00Z') / 1000;
+    const timestamp = Array.from({length: 30}, (_, i) => start - (29-i)*step);
+    const close = timestamp.map((_, i) => 9800+i*5);
+    const result = [{meta: {symbol: '005930.KS', currency: 'KRW', exchangeTimezoneName: 'Asia/Seoul', chartPreviousClose: 9800}, timestamp, indicators: {quote: [{open: close.map(v=>v-2), high: close.map(v=>v+10), low: close.map(v=>v-10), close, volume: close.map(()=>1000)}]}}];
+    return route.fulfill({status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({chart: {result, error: null}})});
+  }
   if (host === 'money.finance.sina.com.cn' && u.pathname === '/q/view/newFLJK.php') {
     const kind = u.searchParams.get('param') === 'class' ? 'class' : 'industry';
     const prefix = kind === 'class' ? 'gn_' : 'hangye_';
@@ -392,11 +407,14 @@ async function main() {
   },
   { baseUrl: args.baseUrl, token: initialDeviceToken });
 
-  const marketFixtureAudit = {krScannerPosts: 0, krWorkstationReads: 0, cnBoardReads: 0};
+  const marketFixtureAudit = {krScannerPosts: 0, krWorkstationReads: 0, cnBoardReads: 0, krQuotePosts: 0, krChartReads: 0, globalStockWorkstationReads: 0};
   await context.route('**/*', (route) => {
     const u = new URL(route.request().url());
     if (u.hostname === 'scanner.tradingview.com' && u.pathname === '/korea/scan' && route.request().method() === 'POST') marketFixtureAudit.krScannerPosts++;
     if (u.hostname === 'money.finance.sina.com.cn' && u.pathname === '/q/view/newFLJK.php') marketFixtureAudit.cnBoardReads++;
+    if (u.hostname === 'scanner.tradingview.com' && u.pathname === '/global/scan' && route.request().method() === 'POST' && (route.request().postDataJSON()?.symbols?.tickers ?? []).includes('KRX:005930')) marketFixtureAudit.krQuotePosts++;
+    if (u.hostname === 'query1.finance.yahoo.com' && u.pathname === '/v8/finance/chart/005930.KS') marketFixtureAudit.krChartReads++;
+    if (['/api/market/global/quotes', '/api/market/global/chart'].includes(u.pathname)) marketFixtureAudit.globalStockWorkstationReads++;
     if (u.pathname === '/api/market/global/overview' && u.searchParams.get('market') === 'kr') marketFixtureAudit.krWorkstationReads++;
     if (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '::1') {
       return route.continue();
@@ -687,6 +705,10 @@ async function main() {
   await page.goto(`${args.baseUrl}/s/kr005930`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[aria-label="移动端主导航"]', { timeout: 15000 });
   await page.getByText('全球个股信息').waitFor({ state: 'visible', timeout: 8000 });
+  await page.getByText('Samsung Electronics', {exact: true}).first().waitFor({state: 'visible', timeout: 8000});
+  await page.waitForFunction(() => [...document.querySelectorAll('canvas')].some(c => c.width > 0 && c.height > 0), {timeout: 8000});
+  if (marketFixtureAudit.krQuotePosts < 1 || marketFixtureAudit.krChartReads < 1 || marketFixtureAudit.globalStockWorkstationReads !== 0) throw Error('KR independent stock fixture failed: ' + JSON.stringify(marketFixtureAudit));
+  console.log('SYNTHETIC_INDEPENDENT_STOCK_ROUTE', JSON.stringify(marketFixtureAudit));
   await visit('/s/kr005930', '11b_stock_kr.png');
 
   await clickMoreDrawerItem(page, '设置与简报');
