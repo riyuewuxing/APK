@@ -763,7 +763,7 @@ async function main() {
   const pairingJson = await pairingResp.json();
   await page.locator('#mobile-pairing-input').fill(pairingJson.pairing_code);
   await page.getByRole('button', { name: '导入并连接' }).click();
-  const toastLoc = page.locator('[data-testid="toast-item"]').first();
+  const toastLoc = page.locator('[data-testid="toast-item"]').filter({hasText:'配对验证通过'}).first();
   await toastLoc.waitFor({ state: 'visible', timeout: 8000 });
   await page.waitForTimeout(250);
   const toastBox = await toastLoc.boundingBox();
@@ -825,6 +825,47 @@ async function main() {
   disclosureCheck.source = true;
   await isolatedPage.screenshot({path:path.join(outDir,'21_market_source_expanded.png')});
   console.log('COMPACT_DISCLOSURE_REPORT',JSON.stringify(disclosureCheck));
+
+  // Fresh import, secondary-address retention, and a protected endpoint denial:
+  // a reachable /api/health must never count as successful pairing.
+  let permitPairing = true, protectedReads = 0, deniedReads = 0;
+  await isolatedPage.route('**/api/mobile/app-release/latest', route => {
+    const valid = route.request().headers()['authorization'] === 'Bearer ' + pairingJson.device_token;
+    if (!valid || !permitPairing) {
+      deniedReads++;
+      return route.fulfill({status:401,json:{detail:'Synthetic authorization denied'}});
+    }
+    protectedReads++;
+    return route.fulfill({status:200,json:{available:false,reason:'synthetic_no_apk'}});
+  });
+  await isolatedPage.goto(args.baseUrl + '/settings',{waitUntil:'domcontentloaded'});
+  await isolatedPage.locator('[data-testid="settings-segment-tabs"]').getByText('手机直连与OTA').click();
+  const testLan = pairingJson.lan_url;
+  const secondaryLan = 'http://127.0.0.1:1';
+  await isolatedPage.locator('#mobile-pairing-input').fill(JSON.stringify({v:1,lan_url:testLan,lan_urls:[testLan,secondaryLan],remote_url:'',device_token:pairingJson.device_token}));
+  await isolatedPage.getByRole('button',{name:'导入并连接'}).click();
+  await isolatedPage.waitForFunction(({base,secondary}) => {
+    const cfg = JSON.parse(localStorage.getItem('tz.mobile.connection.v1') || '{}');
+    return cfg.lanUrl === base && cfg.lanUrls?.includes(secondary);
+  },{base:testLan,secondary:secondaryLan},{timeout:8000});
+  // Import rotates the provider's pairing scope and remounts Settings. Verify
+  // the authenticated read in the new instance before testing explicit retest.
+  const retest = isolatedPage.getByRole('button',{name:'保存并重测双通道'});
+  await retest.waitFor({state:'visible',timeout:8000});
+  await isolatedPage.waitForFunction(() => document.querySelector('[aria-label="移动端主导航"]') !== null,undefined,{timeout:5000});
+  await retest.click();
+  const verifiedToast = isolatedPage.locator('[data-testid="toast-item"]').filter({hasText:'配对验证通过'});
+  await verifiedToast.first().waitFor({state:'visible',timeout:8000});
+  const alternateRetained = await isolatedPage.evaluate(secondary => JSON.parse(localStorage.getItem('tz.mobile.connection.v1') || '{}').lanUrls?.includes(secondary) === true,secondaryLan);
+  if (!alternateRetained || protectedReads < 1) throw Error('Imported alternate endpoint or protected read missing');
+  // Wait only for the old success toast to disappear; then force a genuine denial.
+  await verifiedToast.first().waitFor({state:'hidden',timeout:6000});
+  permitPairing = false;
+  await retest.click();
+  await isolatedPage.locator('[data-testid="toast-item"]').filter({hasText:'配对令牌验证失败'}).first().waitFor({state:'visible',timeout:8000});
+  if (await verifiedToast.count() || deniedReads < 1) throw Error('Health-only pairing false success');
+  const pairingAuthCheck = {passed:true,alternateRetained,protectedReads,deniedReads};
+  console.log('MOBILE_PAIRING_AUTH_REPORT',JSON.stringify(pairingAuthCheck));
   await isolated.close();
   diagnosticPage = page;
 
@@ -842,6 +883,7 @@ async function main() {
       fontScaleCheck.passed &&
       offlineSyncCheck.passed &&
       Object.values(disclosureCheck).every(Boolean) &&
+      pairingAuthCheck.passed &&
       screenshots.length >= 13,
     pageErrors,
     consoleErrors,
@@ -857,6 +899,7 @@ async function main() {
     screenshots,
     marketFixtureAudit,
     disclosureCheck,
+    pairingAuthCheck,
   };
 
   fs.writeFileSync(path.join(outDir, 'ui_report.json'), JSON.stringify(report, null, 2), 'utf-8');
