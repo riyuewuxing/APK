@@ -57,6 +57,9 @@ function formatChannelBadge(status: BackendStatusSnapshot): {
   tone: 'ok' | 'warn' | 'muted';
 } {
   const ms = status.lastLatencyMs;
+  if (/HTTP (401|403)|鉴权失败|令牌验证失败/.test(status.lastError ?? '')) {
+    return { label: '主机可达 · 配对鉴权未通过', tone: 'warn' };
+  }
   if (status.channel === 'lan') {
     return {
       label: `局域网直连已通${typeof ms === 'number' ? ` (${ms} ms)` : ''}`,
@@ -102,6 +105,7 @@ export function MobileSyncCard() {
   const [pairingInput, setPairingInput] = useState('');
   const [desktopPairing, setDesktopPairing] = useState<MobilePairingInfo | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [refreshingPairing, setRefreshingPairing] = useState(false);
 
   const [backendStatus, setBackendStatus] = useState<BackendStatusSnapshot>(() =>
     getBackendStatusSnapshot()
@@ -245,6 +249,7 @@ export function MobileSyncCard() {
           const scope = getMobileCacheScope();
           const release = await fetchLatestAppRelease();
           if (scope !== getMobileCacheScope()) return;
+          if (typeof release.available !== 'boolean') throw new Error('主机配对验证响应无效');
           setRemoteAppRelease(release);
           const picked = formatChannelBadge(getBackendStatusSnapshot()).label;
           toast.success(picked + ' · 配对验证通过');
@@ -257,13 +262,13 @@ export function MobileSyncCard() {
       } catch (err) {
         // A pairing change may supersede the probe; do not announce old-host success.
         if (!(err instanceof Error && err.name === 'PairingChangedError')) {
-          toast.error(err instanceof Error && /401|403|授权|令牌/.test(err.message) ? '配对令牌验证失败，请从电脑重新复制配对码' : '连接检测失败，请核对配置后重试');
+          toast.error(err instanceof Error && /401|403|授权|鉴权|令牌/.test(err.message) ? '配对令牌验证失败，请从电脑重新复制配对码' : '连接检测失败，请核对配置后重试');
         }
       } finally {
         setTestingConn(false);
       }
     },
-    [deviceToken, handleCheckAppRelease, handleCheckManifest, lanUrl, remoteUrl, toast]
+    [deviceToken, handleCheckManifest, lanUrl, remoteUrl, toast]
   );
 
   const handleParsePairing = () => {
@@ -283,6 +288,20 @@ export function MobileSyncCard() {
     setDeviceToken('');
     void resolveActiveBackendBase(true);
     toast.info('已清空手机端连接配对配置');
+  };
+
+  const handleRefreshDesktopPairing = async () => {
+    setRefreshingPairing(true);
+    try {
+      const info = await fetchMobilePairing(8502);
+      setDesktopPairing(info);
+      toast.success('已刷新电脑端配对码');
+    } catch {
+      setDesktopPairing(null);
+      toast.error('移动网关暂未就绪，请确认电脑端已启动后重试');
+    } finally {
+      setRefreshingPairing(false);
+    }
   };
 
   const handleCopyDesktopPairing = async () => {
@@ -463,9 +482,14 @@ export function MobileSyncCard() {
             </span>
           </div>
 
+          {!native && (
+            <button type="button" disabled={refreshingPairing} onClick={() => void handleRefreshDesktopPairing()}>
+              {refreshingPairing ? '刷新中…' : '刷新配对码'}
+            </button>
+          )}
           {!native && !desktopPairing && (
             <span className={styles.settingDesc}>
-              未检测到本机 <code>:8502</code> 移动网关。通过桌面客户端启动移动网关后，此处会自动生成手机端配对码；粘贴导入、双通道地址配置、1 秒热更新及 APK 应用内升级仅在手机 App 内展示。
+              未检测到本机移动网关。通过桌面客户端启动移动网关后，此处会自动生成手机端配对码；粘贴导入、双通道地址配置、1 秒热更新及 APK 应用内升级仅在手机 App 内展示。
             </span>
           )}
 
