@@ -35,14 +35,14 @@
     },
     {
       "path": "e2e/verify_playwright_mobile.mjs",
-      "public_blob_sha": "3831645d997106e8540638bfbfcf10550708ffe5",
+      "public_blob_sha": "469f09c0dfc8121826667cea7f7cc07405decb8c",
       "source_commit": null,
-      "projection_kind": "REVIEWED_PUBLIC_UI_HARNESS_ONLY",
-      "prior_public_blob_sha": "8685d226702593c6959542effadd057aaaeafff4",
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_PAIRING_DELTA",
+      "prior_public_blob_sha": "3831645d997106e8540638bfbfcf10550708ffe5",
       "prior_source_commit": null,
       "prior_projection_kind": "REVIEWED_PUBLIC_UI_HARNESS_ONLY",
-      "reviewed_public_commit": "098a26748716a3d410d6d2fa070bf761a600ed48",
-      "review_note": "Retains full-route mobile test; adds isolated unpaired Android-like context, tests collapsed neutral notices, preserved pairing controls and source disclosure. Synthetic only."
+      "reviewed_public_commit": "36ff8b3859aa4556b93dc060899f6c83bac6a54c",
+      "review_note": "Synthetic only: compact disclosures plus genuine fresh pairing import, retained secondary LAN candidate, protected response success/denial; prior checks retained."
     },
     {
       "path": "e2e/verify_r08_cockpit.mjs",
@@ -147,14 +147,14 @@
     },
     {
       "path": "src/pages/Settings/MobileSyncCard.tsx",
-      "public_blob_sha": "2fcee6baff4d10e3b2d3a33622a602cb70861e69",
+      "public_blob_sha": "3dbf8af1c5af42d9340aecf3835ca0c553400fd1",
       "source_commit": null,
-      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
-      "prior_public_blob_sha": "06ece9ebe1f4c2ccbfcb86e5029ca2d7f94dfd05",
-      "prior_source_commit": "3e749e0caa97f3d5276102696d02c337da2d58ae",
-      "prior_projection_kind": "REVIEWED_ADAPTED_SUBSET",
-      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
-      "review_note": "Explicit paired research sync and separate public cache controls; no embedded account or provider credentials."
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_PAIRING_DELTA",
+      "prior_public_blob_sha": "2fcee6baff4d10e3b2d3a33622a602cb70861e69",
+      "prior_source_commit": null,
+      "prior_projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "reviewed_public_commit": "36ff8b3859aa4556b93dc060899f6c83bac6a54c",
+      "review_note": "Only UI pairing: preserve secondary address on retest, explicit refresh for desktop pairing, validate protected non-cached response before success, report auth denial. No credentials or endpoint data."
     },
     {
       "path": "src/pages/Watchlist/WatchlistResearchDock.tsx",
@@ -364,7 +364,7 @@
   "mobile_disclosure_review": {
     "user_feedback": "Mobile offline/market source routine warnings occupy too much screen space",
     "reviewed_public_commit": "098a26748716a3d410d6d2fa070bf761a600ed48",
-    "private_candidate_commit": "a1859d3615f03698df33a8a36ab99e2519eac4ea",
+    "private_candidate_commit": "90b8bbdd10ecbe216e3ff19f966dad71e2503efb",
     "prior_manifest_blob": "c58b141d77e5616d458d150dcf03f2a7d07b87af",
     "public_private_ui_projection": [
       {
@@ -403,6 +403,20 @@
     "candidate_ui_run": 47171778566,
     "full_private_parity": false,
     "release_authorized": false,
-    "registered_provider_added": false
+    "registered_provider_added": false,
+    "private_base_commit": "016dd764090243e3ab271b7bfba7986506cd4076"
+  },
+  "mobile_pairing_review": {
+    "reviewed_public_commit": "36ff8b3859aa4556b93dc060899f6c83bac6a54c",
+    "private_candidate_commit": "90b8bbdd10ecbe216e3ff19f966dad71e2503efb",
+    "prior_manifest_blob": "6742a46a388f5de43dd7aadcd46f9e6556c0fb77",
+    "changed_existing_gate_paths": [
+      "e2e/verify_playwright_mobile.mjs",
+      "src/pages/Settings/MobileSyncCard.tsx"
+    ],
+    "candidate_ui_run": 47173605548,
+    "evidence_status": "pending",
+    "full_private_parity": false,
+    "release_authorized": false
   }
 }
