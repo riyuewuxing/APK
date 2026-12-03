@@ -1,0 +1,28 @@
+name: Documented provider trial
+on:
+  push:
+    branches: [sol/mobile-independent-market-20261203]
+    paths: ['.github/workflows/licensed-provider-trial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Official documented demo - AAPL only; no real credentials or raw prices logged
+        run: |
+          node --experimental-strip-types --input-type=module <<'JS'
+          import { createLicensedStockProvider } from './src/services/licensedStockProvider.ts';
+          const provider = createLicensedStockProvider('demo');
+          const identity={symbol:'AAPL',mic:'XNAS',currency:'USD'};
+          const q=await provider.quote(identity);
+          console.log(JSON.stringify({check:'quote',symbol:q.symbol,mic:q.mic,currency:q.currency,validPrice:Number.isFinite(q.price),asOfPresent:!!q.asOf,amountUnknown:q.amount===null,marketCapUnknown:q.marketCap===null}));
+          const c=await provider.chart(identity,'1day',5);
+          console.log(JSON.stringify({check:'chart',count:c.bars.length,timezone:c.exchangeTimezone,ordered:c.bars.every((x,i)=>i===0||x.date>c.bars[i-1].date)}));
+          JS
