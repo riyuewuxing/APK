@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 const pkg='com.riyuewuxing.touzizhuanjia';
 const adb=(...args)=>execFileSync('adb',args,{encoding:'utf8',timeout:30000}).trim();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -9,7 +10,8 @@ fs.mkdirSync(out,{recursive:true});
 const report={native:false,workstationStarted:false,online:{},offline:{},network:{}};
 let ws=null;
 let nextId=0;
-function shot(name){fs.writeFileSync(out+'/'+name+'.png',execFileSync('adb',['exec-out','screencap','-p'],{timeout:15000}));}
+const shotHashes=new Set();
+function shot(name,unique=false){const bytes=execFileSync('adb',['exec-out','screencap','-p'],{timeout:15000});const hash=createHash('sha256').update(bytes).digest('hex');if(unique&&shotHashes.has(hash))throw Error('Duplicate screen capture '+name);if(unique)shotHashes.add(hash);fs.writeFileSync(out+'/'+name+'.png',bytes);return hash;}
 async function connect(){
   adb('shell','am','start','-W','-n',pkg+'/.MainActivity');
   let target;
@@ -60,19 +62,41 @@ async function click(selector){
   await wait("Boolean(document.querySelector("+JSON.stringify(selector)+"))",Boolean);
   if(!await evaluate("(()=>{const e=document.querySelector("+JSON.stringify(selector)+");if(!e)return false;e.click();return true;})()"))throw Error('No control '+selector);
 }
-const chart="Array.from(document.querySelectorAll('canvas')).some(e=>e.width>50&&e.height>50&&e.getBoundingClientRect().width>50&&e.getBoundingClientRect().height>50)";
+const chart = "(()=>{const frame=document.querySelector('[data-testid=market-chart-frame]');if(!frame)return null;const canvases=[...frame.querySelectorAll('canvas')].filter(c=>c.width>50&&c.height>50&&c.getBoundingClientRect().width>50&&c.getBoundingClientRect().height>50);if(!canvases.length)return null;let hash=2166136261,opaque=0;for(const c of canvases){const ctx=c.getContext('2d');if(!ctx)continue;const d=ctx.getImageData(0,0,c.width,c.height).data;const step=Math.max(4,Math.floor(d.length/4096/4)*4);for(let i=0;i<d.length-3;i+=step){if(d[i+3])opaque++;hash=Math.imul(hash^d[i]^((d[i+1]<<8)|(d[i+2]<<16)|(d[i+3]<<24)),16777619);}}return {key:frame.dataset.chartKey,count:Number(frame.dataset.chartCount),hash:String(hash>>>0),opaque};})()";
 const boardExpr="(()=>{const e=document.querySelector('[data-testid=board-market-source]');return {kind:e?.dataset.kind,source:e?.dataset.source,at:Number(e?.dataset.retrievedAt||0),label:e?.innerText,canvas:"+chart+"};})()";
-const outerExpr="(()=>{const e=document.querySelector('[data-testid=outer-market-source]');return {market:e?.dataset.market,source:e?.dataset.source,stale:e?.dataset.stale,label:e?.innerText,canvas:"+chart+"};})()";
+const outerExpr="(()=>{const e=document.querySelector('[data-testid=outer-market-source]');return {market:e?.dataset.market,source:e?.dataset.source,stale:e?.dataset.stale,asOf:e?.dataset.asOf,label:e?.innerText,canvas:"+chart+"};})()";
+const signatures={online:new Set(),offline:new Set()};
 async function visit(kind,offline){
-  if(kind==='industry'||kind==='concept'){
+  const isBoard=kind==='industry'||kind==='concept';
+  if(isBoard){
     await click('[data-testid=markets-selector-cn]');
     const label=kind==='industry'?'行业':'概念';
     await wait("Array.from(document.querySelectorAll('button')).some(b=>b.innerText.trim()==="+JSON.stringify(label)+")",Boolean);
     await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==="+JSON.stringify(label)+").click()");
-    return wait(boardExpr,x=>x?.kind===kind&&x.canvas&&x.source===(offline?'snapshot':'mobile')&&x.at>0);
+  }else await click('[data-testid=markets-selector-'+kind+']');
+  const expr=isBoard?boardExpr:outerExpr;
+  const phase=offline?'offline':'online';
+  const valid=x=>x?.canvas?.key===kind&&x.canvas.count>=5&&x.canvas.opaque>100&&
+    !signatures[phase].has(x.canvas.hash)&&
+    (isBoard?x.kind===kind&&x.source===(offline?'snapshot':'mobile')&&x.at>0:
+      x.market===kind&&x.source==='tradingview_mobile'&&x.stale===String(offline)&&Boolean(x.asOf));
+  let observed=await wait(expr,valid);
+  // DOM receipt may appear before ECharts and the Android compositor finish painting.
+  for(let i=0;i<12;i++){
+    await sleep(550);
+    const next=await evaluate(expr);
+    if(valid(next)&&next.canvas.hash===observed.canvas.hash){
+      await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))");
+      await sleep(250);
+      const final=await evaluate(expr);
+      if(valid(final)&&final.canvas.hash===next.canvas.hash){
+        signatures[phase].add(final.canvas.hash);
+        return final;
+      }
+    }
+    if(valid(next))observed=next;
   }
-  await click('[data-testid=markets-selector-'+kind+']');
-  return wait(outerExpr,x=>x?.market===kind&&x.canvas&&x.source==='tradingview_mobile'&&x.stale===String(offline));
+  throw Error('Chart did not settle: '+kind+' '+JSON.stringify(observed));
 }
 async function navigate(){
   await evaluate("location.assign('/heatmap')");
@@ -92,7 +116,7 @@ try{
   await navigate();
   for(const k of ['industry','concept',...markets]){
     report.online[k]=await visit(k,false);
-    shot('online-'+k);
+    report.online[k].screenshotSha256=shot('online-'+k,true);
     console.log('NATIVE_ONLINE',k,JSON.stringify(report.online[k]));
   }
   // Switch to rankings and a board matrix for the current market.
@@ -113,7 +137,7 @@ try{
   await navigate();
   for(const k of ['industry','concept',...markets]){
     report.offline[k]=await visit(k,true);
-    shot('offline-'+k);
+    report.offline[k].screenshotSha256=shot('offline-'+k,true);
     console.log('NATIVE_OFFLINE',k,JSON.stringify(report.offline[k]));
   }
   const after=await stored();validateStored(after);report.snapshotsAfter=after;
@@ -121,6 +145,19 @@ try{
     if(after[k].retrievedAt!==before[k].retrievedAt||after[k].count!==before[k].count)throw Error('Snapshot changed after offline restart: '+k);
   }
   for(const k of ['industry','concept'])if(report.offline[k].at!==before[k].retrievedAt)throw Error('Board timestamp differs: '+k);
+  for(const k of markets)if(report.offline[k].asOf!==report.online[k].asOf)throw Error('Market timestamp differs: '+k);
+  // Dedicated cache UI: verify all seven groups and clear only on this disposable test emulator.
+  await evaluate("location.assign('/settings?tab=mobile')");
+  const stats=await wait("document.querySelector('[data-testid=public-market-cache-settings]')?.innerText||''",t=>t.includes('7/7'));
+  await evaluate("document.querySelector('[data-testid=public-market-cache-settings]').scrollIntoView({block:'center'})");
+  await sleep(700);
+  shot('public-cache-settings');
+  const cleared=await evaluate("(()=>{const card=document.querySelector('[data-testid=public-market-cache-settings]');const b=[...card.querySelectorAll('button')].find(e=>e.innerText.includes('清空公共行情快照'));if(!b)return false;b.click();return true;})()");
+  if(!cleared)throw Error('Missing public cache clear control');
+  await wait("document.querySelector('[data-testid=public-market-cache-settings]')?.innerText||''",t=>t.includes('0/7'));
+  const empty=await stored();
+  if(Object.values(empty).some(Boolean))throw Error('Public snapshots not cleared');
+  report.cacheSettings={before:stats,after:empty};
   report.passed=true;
 }catch(e){report.error=String(e?.stack??e);throw e;}
 finally{
