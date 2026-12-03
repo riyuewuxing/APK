@@ -85,7 +85,7 @@ export function Layout() {
             <details key={location.pathname} className={styles.mobileConnectionDetails} data-testid="mobile-connection-details">
               <summary data-testid="market-workstation-status">
                 <span className={styles.connectionDot} aria-hidden="true" />
-                <span>电脑未连接 · {independentMarketPage ? '行情独立联网' : '研究同步受限'}</span>
+                <span>电脑未连接 · {independentMarketPage ? '行情状态见页面' : '研究同步受限'}</span>
                 <span className={styles.connectionMore}>详情</span>
               </summary>
               <div className={styles.connectionDetailBody}>
