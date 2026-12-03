@@ -8,6 +8,10 @@ export function isIndependentBoardRead(path: string): boolean {
 export interface MarketReceipt {
   source: 'mobile' | 'workstation' | 'snapshot';
   retrievedAt: number;
+  provider?: 'hithink_finance';
+  expectedCount?: number;
+  displayedCount?: number;
+  sourceReadyAt?: number;
 }
 const receipts = new Map<string, MarketReceipt>();
 const listPath = (path: string) => /^\/api\/market\/boards\/(?:industry|concept)$/.test(path);

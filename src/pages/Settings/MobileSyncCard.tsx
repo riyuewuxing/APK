@@ -36,6 +36,7 @@ import {
 } from '@/services/expertApi';
 import { clearPublicMarketSnapshots, getPublicMarketCacheStats } from '@/services/publicMarketCache';
 import { getOfflineCacheStats, clearOfflineSnapshots, type OfflineCacheStats } from '@/services/offlineCache';
+import { ThsMarketSettings } from './ThsMarketSettings';
 import styles from './Settings.module.css';
 
 function formatApkMb(bytes?: number): string {
@@ -634,6 +635,8 @@ export function MobileSyncCard() {
                   </Button>
                 </div>
               </div>
+
+              <ThsMarketSettings />
 
               <div className={styles.otaBox} data-testid="public-market-cache-settings">
                 <div className={styles.settingInfo}>
