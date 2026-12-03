@@ -1262,12 +1262,13 @@ export function StockDetail() {
   }
 
   const outerCurrency = outerRow?.currency || 'USD';
+  const outerValueCurrency = outerRow?.value_currency || (outerCurrency === 'GBX' ? 'GBP' : outerCurrency);
   const fmtQuotePrice = (v: number | null | undefined) =>
     isOuter ? formatCurrencyPrice(v, outerCurrency) : formatPrice(v);
   const fmtQuoteAmount = (v: number | null | undefined) =>
-    isOuter ? formatMarketValueByCurrency(v, outerCurrency) : formatAmount(v);
+    isOuter ? formatMarketValueByCurrency(outerRow?.amount, outerValueCurrency) : formatAmount(v);
   const fmtQuoteCap = (v: number | null | undefined) =>
-    isOuter ? formatMarketValueByCurrency(v, outerCurrency) : formatMarketCap(v);
+    isOuter ? formatMarketValueByCurrency(outerRow?.market_cap, outerValueCurrency) : formatMarketCap(v);
 
   return (
     <div className={styles.detail}>
