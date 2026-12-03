@@ -198,7 +198,8 @@ jobs:
           npm --prefix /tmp/pw install --no-save playwright
           /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
 
-      - name: Run mobile viewport full-route UI sweep
+      - name: Run R08 reference UI verification
+        timeout-minutes: 2
         run: |
           mkdir -p e2e_artifacts_ui
           python3 e2e/mock_server.py --host 127.0.0.1 --port 8502 --dist-dir "$PWD/dist" > e2e_artifacts_ui/mock_server.log 2>&1 &
@@ -210,9 +211,40 @@ jobs:
             fi
             sleep 0.5
           done
-          PW_ROOT=/tmp/pw node e2e/verify_r08_reference.mjs
-          PW_ROOT=/tmp/pw node e2e/verify_r08_cockpit.mjs
-          PW_ROOT=/tmp/pw node e2e/verify_playwright_mobile.mjs --base-url http://127.0.0.1:8502 --out-dir e2e_artifacts_ui
+          curl -sf http://127.0.0.1:8502/api/health >/dev/null
+          PW_ROOT=/tmp/pw timeout --signal=TERM --kill-after=5s 100s node e2e/verify_r08_reference.mjs
+
+      - name: Run R08 cockpit UI verification
+        timeout-minutes: 2
+        run: |
+          mkdir -p e2e_artifacts_ui
+          python3 e2e/mock_server.py --host 127.0.0.1 --port 8502 --dist-dir "$PWD/dist" > e2e_artifacts_ui/mock_server.log 2>&1 &
+          MOCK_PID=$!
+          trap 'kill $MOCK_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8502/api/health >/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -sf http://127.0.0.1:8502/api/health >/dev/null
+          PW_ROOT=/tmp/pw timeout --signal=TERM --kill-after=5s 100s node e2e/verify_r08_cockpit.mjs
+
+      - name: Run mobile viewport full-route UI sweep
+        timeout-minutes: 2
+        run: |
+          mkdir -p e2e_artifacts_ui
+          python3 e2e/mock_server.py --host 127.0.0.1 --port 8502 --dist-dir "$PWD/dist" > e2e_artifacts_ui/mock_server.log 2>&1 &
+          MOCK_PID=$!
+          trap 'kill $MOCK_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8502/api/health >/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -sf http://127.0.0.1:8502/api/health >/dev/null
+          PW_ROOT=/tmp/pw timeout --signal=TERM --kill-after=5s 100s node e2e/verify_playwright_mobile.mjs --base-url http://127.0.0.1:8502 --out-dir e2e_artifacts_ui
 
       - name: Upload Playwright mobile screenshots & report
         if: always()
