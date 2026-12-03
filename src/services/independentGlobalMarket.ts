@@ -12,7 +12,7 @@ const SPECS = {
   kr: { region: 'korea', exchanges: ['KRX','KOSDAQ'], label: '韩股', currency: 'KRW', tz: 'Asia/Seoul' },
   eu: { region: 'global', exchanges: ['XETR','EURONEXT','LSE','SIX'], label: '欧股', currency: 'EUR', tz: 'Europe/Paris' },
 } as const;
-const COLUMNS = ['name','description','close','change','volume','market_cap_basic','sector','industry','sector.tr','industry.tr','exchange','currency','Value.Traded','price_earnings_ttm','country','type','prev_close_price','change_abs'];
+export const PUBLIC_STOCK_COLUMNS = ['name','description','close','change','volume','market_cap_basic','sector','industry','sector.tr','industry.tr','exchange','currency','Value.Traded','price_earnings_ttm','country','type','prev_close_price','change_abs'];
 const SUFFIX: Record<string,string> = { XETR:'.DE',LSE:'.L',SIX:'.SW','EURONEXT:Netherlands':'.AS','EURONEXT:France':'.PA','EURONEXT:Belgium':'.BR','EURONEXT:Portugal':'.LS','EURONEXT:Ireland':'.IR','EURONEXT:Italy':'.MI','EURONEXT:Norway':'.OL' };
 const FX_URL = 'https://api.frankfurter.dev/v1/latest?base=EUR&symbols=GBP,CHF,DKK,SEK,NOK,PLN,CZK,HUF,USD';
 const TTL = 30_000;
@@ -47,10 +47,10 @@ function fxRates(raw: unknown, fetchedAt: number): FxReference | null {
   return {base:'EUR',date:x.date,rates};
 }
 
-function decode(market: OuterMarketId, raw: unknown, rates: FxReference | null): GlobalStockRow | null {
+function decode(market: OuterMarketId, raw: unknown, rates: FxReference | null, aggregateRequired = true): GlobalStockRow | null {
   if (!raw || typeof raw !== 'object') return null;
   const x=raw as {s?:unknown;d?:unknown};
-  if (!Array.isArray(x.d) || x.d.length !== COLUMNS.length) return null;
+  if (!Array.isArray(x.d) || x.d.length !== PUBLIC_STOCK_COLUMNS.length) return null;
   const d=x.d;
   const name=clean(d[0]), desc=clean(d[1]), exchange=clean(d[10]), country=clean(d[14]);
   if (!(SPECS[market].exchanges as readonly string[]).includes(exchange) || !['stock','dr'].includes(d[15])) return null;
@@ -58,21 +58,30 @@ function decode(market: OuterMarketId, raw: unknown, rates: FxReference | null):
   const symbol=canonical(market,name,exchange,country);
   const price=positive(d[2]), change=finite(d[3]), cap=positive(d[5]), amount=nonnegative(d[12]);
   // No uncorroborated extreme changes in mobile ranking or aggregation.
-  if (!symbol || !desc || price===null || change===null || Math.abs(change)>25 || cap===null || amount===null) return null;
+  if (!symbol || !desc || price===null || change===null || Math.abs(change)>25 || (aggregateRequired && (cap===null || amount===null))) return null;
   const currency=clean(d[11]);
   const priceCurrency=currency==='GBp' || currency.toUpperCase()==='GBX' ? 'GBX' : currency.toUpperCase();
   const valueCurrency=priceCurrency==='GBX'?'GBP':priceCurrency;
   const rate=market==='eu' ? (valueCurrency==='EUR'?1:rates?.rates[valueCurrency]) : valueCurrency===SPECS[market].currency?1:undefined;
-  if (!rate || !/^[A-Z]{3}$/.test(valueCurrency)) return null;
+  if (!/^[A-Z]{3}$/.test(valueCurrency) || (aggregateRequired && !rate)) return null;
   const sectorEn=clean(d[6]), sector=clean(d[8])||sectorEn||'其他', industry=clean(d[9])||clean(d[7])||sector;
   const changeAbs=finite(d[17]), prev=positive(d[16]) ?? (changeAbs!==null?positive(price-changeAbs):null);
-  const marketCapBase=cap/rate, amountBase=amount/rate;
-  if (!Number.isFinite(marketCapBase) || !Number.isFinite(amountBase)) return null;
+  const marketCapBase=cap!==null&&rate?cap/rate:undefined, amountBase=amount!==null&&rate?amount/rate:undefined;
+  if (aggregateRequired && (!Number.isFinite(marketCapBase) || !Number.isFinite(amountBase))) return null;
   return {symbol,raw_code:name,tv_symbol:exchange+':'+name,market,name:desc,en_name:desc,exchange,country,
     currency:priceCurrency,value_currency:valueCurrency,volume_unit:'share',currency_note:priceCurrency==='GBX'?'便士(GBX=0.01GBP)':'',
     price,prev_close:prev,change_pct:change,volume:nonnegative(d[4]),market_cap:cap,amount,
     market_cap_base:marketCapBase,amount_base:amountBase,pe_ttm:finite(d[13]),sector_key:sectorKey(sectorEn),
     sector,industry,source:'tradingview_mobile'};
+}
+
+export function decodeIndependentStock(raw: unknown): GlobalStockRow | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d=(raw as {d?:unknown}).d;
+  if(!Array.isArray(d)) return null;
+  const exchange=clean(d[10]);
+  const market=(Object.keys(SPECS) as OuterMarketId[]).find(m=>(SPECS[m].exchanges as readonly string[]).includes(exchange));
+  return market?decode(market,raw,null,false):null;
 }
 
 function aggregate(rows: GlobalStockRow[], byIndustry = false): GlobalSectorRow[] {
@@ -145,7 +154,7 @@ async function json(url:string,init:RequestInit,fetcher:typeof fetch,signal?:Abo
 }
 async function scan(market:OuterMarketId,sort:string,limit:number,fetcher:typeof fetch,signal?:AbortSignal):Promise<unknown[]>{
   const spec=SPECS[market];
-  const body={columns:COLUMNS,filter:[{left:'is_primary',operation:'equal',right:true},{left:'exchange',operation:'in_range',right:spec.exchanges},{left:'type',operation:'in_range',right:['stock','dr']}],
+  const body={columns:PUBLIC_STOCK_COLUMNS,filter:[{left:'is_primary',operation:'equal',right:true},{left:'exchange',operation:'in_range',right:spec.exchanges},{left:'type',operation:'in_range',right:['stock','dr']}],
     options:{lang:'zh'},sort:{sortBy:sort,sortOrder:'desc'},range:[0,limit]};
   const result=await json('https://scanner.tradingview.com/'+spec.region+'/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},fetcher,signal) as {data?:unknown};
   if(!Array.isArray(result?.data)||result.data.length===0||result.data.length>limit)throw Error('公共行情样本无效');
