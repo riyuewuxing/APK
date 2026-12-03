@@ -78,3 +78,21 @@ jobs:
             }
           }
           JS
+
+      - name: Probe bounded Sina constituent response
+        run: |
+          node --input-type=module <<'JS'
+          for (const node of ['hangye_ZA01','gn_hwqc']) {
+            try {
+              const base = 'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/';
+              const countRes = await fetch(base+'Market_Center.getHQNodeStockCount?node='+encodeURIComponent(node), { signal: AbortSignal.timeout(10000), redirect:'error' });
+              const count = await countRes.text();
+              const q = new URLSearchParams({page:'1',num:'80',sort:'symbol',asc:'1',node,symbol:'',_s_r_a:'page'});
+              const resp = await fetch(base+'Market_Center.getHQNodeData?'+q.toString(), {signal:AbortSignal.timeout(10000),redirect:'error'});
+              const data = new Uint8Array(await resp.arrayBuffer());
+              let body; try { body = new TextDecoder('utf-8',{fatal:true}).decode(data); } catch {body = new TextDecoder('gb18030').decode(data);}
+              console.log(JSON.stringify({node,countStatus:countRes.status,count:count.slice(0,60),status:resp.status,contentType:resp.headers.get('content-type'),bytes:data.length,prefix:body.slice(0,520)}));
+              if (!resp.ok || !countRes.ok || !data.length || !body.startsWith('[')) process.exitCode=1;
+            } catch(e){console.log(JSON.stringify({node,error:String(e),cause:String(e.cause??'')}));process.exitCode=1;}
+          }
+          JS
