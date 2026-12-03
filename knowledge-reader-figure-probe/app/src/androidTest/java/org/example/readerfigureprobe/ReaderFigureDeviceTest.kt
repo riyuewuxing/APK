@@ -21,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
@@ -38,6 +39,7 @@ import com.physicsmap.app.presentation.ui.appearance.KnowledgeVisualTokens
 import com.physicsmap.app.presentation.ui.appearance.LocalKnowledgeTokens
 import com.physicsmap.app.presentation.ui.appearance.ThemePreset
 import com.physicsmap.app.presentation.ui.components.FigureRenderer
+import com.physicsmap.app.presentation.ui.components.NativeSvgCanvasView
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -99,7 +101,7 @@ class ReaderFigureDeviceTest {
         for (sw in listOf(false, true)) for (plain in listOf(false, true)) {
             val name = "control-" + (if (sw) "software" else "hardware") + "-" + (if (plain) "html" else "svg")
             rule.runOnIdle { software.value = sw; html.value = plain }
-            outcomes[name] = runCatching { verifyPaint(name, Color.rgb(212, 38, 54)) }.isSuccess
+            outcomes[name] = runCatching { verifyPaint(name, Color.rgb(212, 38, 54), native = false) }.isSuccess
             Log.i("ReaderProbe", "$name = ${outcomes[name]}")
         }
         assertTrue("No raw WebView control painted: $outcomes", outcomes.values.any { it })
@@ -136,10 +138,10 @@ class ReaderFigureDeviceTest {
         }
     }
 
-    private fun findWebView(v: View): WebView? {
-        if (v is WebView) return v
+    private fun findFigureView(v: View, native: Boolean): View? {
+        if ((native && v is NativeSvgCanvasView) || (!native && v is WebView)) return v
         if (v is ViewGroup) for (i in 0 until v.childCount) {
-            findWebView(v.getChildAt(i))?.let { return it }
+            findFigureView(v.getChildAt(i), native)?.let { return it }
         }
         return null
     }
@@ -173,7 +175,7 @@ class ReaderFigureDeviceTest {
         resolver.openOutputStream(uri).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, checkNotNull(it))) }
     }
 
-    private fun verifyPaint(name: String, expected: Int) {
+    private fun verifyPaint(name: String, expected: Int, native: Boolean = true) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val out = checkNotNull(instrumentation.targetContext.getExternalFilesDir(null))
         check(out.exists() || out.mkdirs())
@@ -186,13 +188,13 @@ class ReaderFigureDeviceTest {
             rule.waitUntil(25_000) {
                 var bounds: IntArray? = null
                 rule.runOnIdle {
-                    val v = findWebView(rule.activity.window.decorView)
+                    val v = findFigureView(rule.activity.window.decorView, native)
                     if (v != null) {
                         val xy = IntArray(2)
                         v.getLocationInWindow(xy)
-                        lastState = "webview=${v.width}x${v.height} at ${xy.toList()} visible=${v.isShown} progress=${v.progress} url=${v.url}"
-                        if (v.width > 0 && v.height > 0) bounds = intArrayOf(xy[0], xy[1], v.width, v.height)
-                    } else lastState = "no WebView in decor"
+                        lastState = "view=${v.width}x${v.height} at ${xy.toList()} visible=${v.isShown} ready=${(v as? NativeSvgCanvasView)?.documentReady}"
+                        if (v.width > 0 && v.height > 0 && (!native || (v as NativeSvgCanvasView).documentReady)) bounds = intArrayOf(xy[0], xy[1], v.width, v.height)
+                    } else lastState = "figure view not in decor"
                 }
                 val box = bounds ?: return@waitUntil false
                 val shot = windowShot() ?: return@waitUntil false
@@ -282,6 +284,7 @@ class ReaderFigureDeviceTest {
         verifyPaint("shared-preview", Color.rgb(212, 38, 54))
         assertPlaceholderCleared()
         rule.onNodeWithText("收起共享图示").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("native_svg_figure", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithTag("open_shared_figure_source_fixture").performClick()
         rule.runOnIdle { assertEquals("fixture", opened) }
     }

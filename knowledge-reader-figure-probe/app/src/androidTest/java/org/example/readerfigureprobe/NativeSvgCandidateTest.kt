@@ -28,7 +28,7 @@ import com.physicsmap.app.presentation.ui.appearance.KnowledgeVisualTokens
 import com.physicsmap.app.presentation.ui.appearance.LocalKnowledgeTokens
 import com.physicsmap.app.presentation.ui.appearance.ThemePreset
 import com.physicsmap.app.presentation.ui.components.NativeSvgCanvasView
-import com.physicsmap.app.presentation.ui.components.NativeSvgFigureCandidate
+import com.physicsmap.app.presentation.ui.components.FigureRenderer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -60,7 +60,7 @@ class NativeSvgCandidateTest {
             val tokens = KnowledgeVisualTokens.forPreset(theme.value)
             MaterialTheme {
                 CompositionLocalProvider(LocalKnowledgeTokens provides tokens) {
-                    Column(Modifier.fillMaxSize().background(tokens.bgBase)) { NativeSvgFigureCandidate(block.value) }
+                    Column(Modifier.fillMaxSize().background(tokens.bgBase)) { FigureRenderer(block.value) }
                 }
             }
         }

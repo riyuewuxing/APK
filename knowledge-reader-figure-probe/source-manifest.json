@@ -1,5 +1,5 @@
 {
-  "scope": "Exact generic Reader decoder/rendering sources; synthetic test data only. Not full app or content gate.",
+  "scope": "Exact generic production Reader decoder, native renderer, and shared reference card; synthetic test data only. Not full app or content gate.",
   "files": [
     {
       "path": "app/src/main/java/com/physicsmap/app/data/content/FigureSvgSafety.kt",
@@ -35,7 +35,7 @@
     },
     {
       "path": "app/src/main/java/com/physicsmap/app/presentation/ui/components/FigureRenderer.kt",
-      "git_blob": "c7ef111b1a5514ac0a5fb408433d531d1f356120"
+      "git_blob": "134dbb8e7c87bcca11960b2c9fde13ff3050a759"
     },
     {
       "path": "app/src/main/java/com/physicsmap/app/data/content/SharedFigureReferenceIndex.kt",
