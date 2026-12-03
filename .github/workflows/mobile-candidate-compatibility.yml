@@ -1,0 +1,98 @@
+name: Mobile candidate legacy UI compatibility (unsigned)
+on:
+  push:
+    branches: [sol/mobile-independent-market-20261203]
+    paths: ['.github/workflows/mobile-candidate-compatibility.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate-ui:
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 9f8dcdd39200560c050defde45e9835cdfe93c9d
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record exact public candidate delta, retain old release gate
+        run: |
+          mkdir -p e2e_artifacts_ui
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+          base = "dbc7a34a2d0db537d8e072b40938e71f73d75ce7"
+          candidate = "9f8dcdd39200560c050defde45e9835cdfe93c9d"
+          assert git("rev-parse", "HEAD") == candidate
+          assert git("merge-base", base, candidate) == base
+          changed = git("diff", "--name-only", "--no-renames", base, candidate).splitlines()
+          assert len(changed) == 43, changed
+          assert all(p.startswith(("src/", "e2e/", ".github/workflows/")) or p in ("package.json", "pnpm-lock.yaml") for p in changed)
+          for p in ("stage5_public_build_scope.json", ".github/workflows/build-apk.yml"):
+              assert git("rev-parse", base + ":" + p) == git("rev-parse", candidate + ":" + p)
+          manifest = json.loads(pathlib.Path("stage5_public_build_scope.json").read_text())
+          old_scope_mismatches = []
+          for row in manifest["files"]:
+              actual = git("rev-parse", candidate + ":" + row["path"])
+              if actual != row["public_blob_sha"]:
+                  old_scope_mismatches.append({"path": row["path"], "old_blob": row["public_blob_sha"], "candidate_blob": actual})
+          report = {"schema":"public_mobile_candidate_evidence_v1",
+                    "base":base, "candidate":candidate, "release_authorized":False,
+                    "changed_count":len(changed), "files":[{"path":p,"blob_sha":git("rev-parse",candidate+":"+p)} for p in changed],
+                    "legacy_scope_mismatches":old_scope_mismatches,
+                    "legacy_scope_unchanged":True,
+                    "full_private_parity":False, "fixture_only":True}
+          pathlib.Path("e2e_artifacts_ui/candidate-provenance.json").write_text(json.dumps(report,indent=2))
+          print(json.dumps({"candidate":candidate,"changed_count":len(changed),"legacy_scope_mismatches":old_scope_mismatches,"release_authorized":False}))
+          PY
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: '10.34.4'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Full unit and production build
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm build
+      - name: Install test browser
+        run: |
+          mkdir -p /tmp/pw
+          npm --prefix /tmp/pw install --no-save playwright
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+      - name: Run existing public UI suites with synthetic server only
+        run: |
+          python3 e2e/mock_server.py --host 127.0.0.1 --port 8502 --dist-dir "$PWD/dist" > e2e_artifacts_ui/mock_server.log 2>&1 &
+          MOCK_PID=$!
+          trap 'kill "$MOCK_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8502/api/health >/dev/null; then break; fi
+            sleep 0.5
+          done
+          curl -sf http://127.0.0.1:8502/api/health >/dev/null
+          set +e
+          PW_ROOT=/tmp/pw node e2e/verify_r08_reference.mjs > e2e_artifacts_ui/reference.log 2>&1
+          REF=$?
+          PW_ROOT=/tmp/pw node e2e/verify_r08_cockpit.mjs > e2e_artifacts_ui/cockpit.log 2>&1
+          COCKPIT=$?
+          PW_ROOT=/tmp/pw node e2e/verify_playwright_mobile.mjs --base-url http://127.0.0.1:8502 --out-dir e2e_artifacts_ui > e2e_artifacts_ui/mobile.log 2>&1
+          MOBILE=$?
+          set -e
+          printf '{"reference":%s,"cockpit":%s,"mobile":%s}\n' "$REF" "$COCKPIT" "$MOBILE" | tee e2e_artifacts_ui/suite-exit-codes.json
+          for f in reference cockpit mobile; do tail -n 30 "e2e_artifacts_ui/$f.log"; done
+          test "$REF" -eq 0 && test "$COCKPIT" -eq 0 && test "$MOBILE" -eq 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: unsigned-candidate-compatibility-evidence
+          path: e2e_artifacts_ui/
+          if-no-files-found: error
