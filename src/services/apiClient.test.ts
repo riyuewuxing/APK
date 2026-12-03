@@ -455,4 +455,36 @@ describe('R12 shared authorization epoch for deferred research', () => {
     expect(() => old.rejectIfDenied(401)).toThrow('配对已变更');
     expect(() => current.assertCurrent()).not.toThrow();
   });
+
+  it('probes multi-endpoint lanUrls and remoteUrls and records endpoint diagnostics on failure', async () => {
+    const rawPairing = encodeBase64Utf8(
+      JSON.stringify({
+        v: 1,
+        lan_url: 'http://192.168.1.3:8502',
+        lan_urls: ['http://192.168.1.3:8502', 'http://192.168.2.3:8502'],
+        remote_url: 'https://pc.tailnet.ts.net',
+        remote_urls: ['https://pc.tailnet.ts.net', 'http://100.64.0.42:8502'],
+        device_token: '0123456789abcdef0123456789abcdef',
+      })
+    );
+    const parsed = parsePairingCode(rawPairing);
+    expect(parsed.lanUrls).toEqual(['http://192.168.1.3:8502', 'http://192.168.2.3:8502']);
+    expect(parsed.remoteUrls).toEqual(['https://pc.tailnet.ts.net', 'http://100.64.0.42:8502']);
+
+    saveMobileConnectionConfig(parsed);
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === 'http://100.64.0.42:8502/api/health') {
+        return { ok: true, status: 200, json: async () => ({ status: 'ok' }) };
+      }
+      throw new Error('Failed to connect');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const active = await resolveActiveBackendBase(true);
+    expect(active).toEqual({ baseUrl: 'http://100.64.0.42:8502', channel: 'remote' });
+    const snap = getBackendStatusSnapshot();
+    expect(snap.endpoints).toHaveLength(4);
+    expect(snap.endpoints?.[0]).toMatchObject({ url: 'http://192.168.1.3:8502', reachable: false });
+    expect(snap.endpoints?.[3]).toMatchObject({ url: 'http://100.64.0.42:8502', reachable: true });
+  });
 });

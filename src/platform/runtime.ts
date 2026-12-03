@@ -8,6 +8,8 @@ import { Capacitor } from '@capacitor/core';
 export interface MobileConnectionConfig {
   lanUrl: string;
   remoteUrl: string;
+  lanUrls?: string[];
+  remoteUrls?: string[];
   deviceToken: string;
   autoWebBundleSync: boolean;
   /** Random local namespace, rotated on every pairing identity change. */
@@ -25,8 +27,32 @@ function newScope(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
   return 'host_v3_' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
+function normalizeUrlList(primary: string, extras?: unknown): string[] {
+  const out: string[] = [];
+  const pushValid = (raw: unknown) => {
+    if (typeof raw !== 'string' || !raw.trim()) return;
+    try {
+      const normalized = normalizeBackendUrl(raw);
+      if (normalized && !out.includes(normalized)) out.push(normalized);
+    } catch {
+      // ignore invalid optional candidate in list
+    }
+  };
+  pushValid(primary);
+  if (Array.isArray(extras)) {
+    for (const item of extras) pushValid(item);
+  }
+  return out;
+}
+
 function pairingIdentity(cfg: MobileConnectionConfig): string {
-  return JSON.stringify([cfg.lanUrl, cfg.remoteUrl, cfg.deviceToken]);
+  return JSON.stringify([
+    cfg.lanUrl,
+    cfg.remoteUrl,
+    cfg.lanUrls ?? [],
+    cfg.remoteUrls ?? [],
+    cfg.deviceToken,
+  ]);
 }
 function transientScope(cfg: MobileConnectionConfig): string {
   const identity = pairingIdentity(cfg);
@@ -37,19 +63,29 @@ function transientScope(cfg: MobileConnectionConfig): string {
   return volatileScope;
 }
 const cachePurgeListeners = new Set<() => void>();
+
 export function registerCachePurgeListener(listener: () => void): () => void {
   cachePurgeListeners.add(listener);
-  return () => { cachePurgeListeners.delete(listener); };
+  return () => {
+    cachePurgeListeners.delete(listener);
+  };
 }
+
 function forgetOldCaches(storage: Storage): void {
   // Legacy SWR and offline caches may contain a previous account's data.
   const keys: string[] = [];
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i);
-    if (key?.startsWith('tz.offline_snapshot.v1:') || key?.startsWith('tz.swr.v1.')) keys.push(key);
+    if (key?.startsWith('tz.offline_snapshot.v1:') || (key?.startsWith('tz.swr.v1.') || key?.startsWith('tz.swr.v2.'))) keys.push(key);
   }
   keys.forEach(key => storage.removeItem(key));
-  cachePurgeListeners.forEach(listener => { try { listener(); } catch { /* fail closed by scope rotation */ } });
+  cachePurgeListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // ignore purge listener errors
+    }
+  });
 }
 
 const DEFAULT_CONNECTION_CONFIG: MobileConnectionConfig = {
@@ -104,9 +140,13 @@ export function getMobileConnectionConfig(): MobileConnectionConfig {
     const raw = storage.getItem(CONNECTION_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_CONNECTION_CONFIG };
     const parsed = JSON.parse(raw) as Partial<MobileConnectionConfig>;
+    const lanUrl = typeof parsed.lanUrl === 'string' ? normalizeBackendUrl(parsed.lanUrl) : '';
+    const remoteUrl = typeof parsed.remoteUrl === 'string' ? normalizeBackendUrl(parsed.remoteUrl) : '';
     const cfg: MobileConnectionConfig = {
-      lanUrl: typeof parsed.lanUrl === 'string' ? normalizeBackendUrl(parsed.lanUrl) : '',
-      remoteUrl: typeof parsed.remoteUrl === 'string' ? normalizeBackendUrl(parsed.remoteUrl) : '',
+      lanUrl,
+      remoteUrl,
+      lanUrls: normalizeUrlList(lanUrl, parsed.lanUrls),
+      remoteUrls: normalizeUrlList(remoteUrl, parsed.remoteUrls),
       deviceToken: typeof parsed.deviceToken === 'string' ? parsed.deviceToken : '',
       autoWebBundleSync: Boolean(parsed.autoWebBundleSync),
     };
@@ -131,10 +171,22 @@ export function saveMobileConnectionConfig(
   updates: Partial<MobileConnectionConfig>
 ): MobileConnectionConfig {
   const current = getMobileConnectionConfig();
+  const nextLan = updates.lanUrl !== undefined ? normalizeBackendUrl(updates.lanUrl) : current.lanUrl;
+  const nextRemote =
+    updates.remoteUrl !== undefined ? normalizeBackendUrl(updates.remoteUrl) : current.remoteUrl;
   const next: MobileConnectionConfig = {
-    lanUrl: updates.lanUrl !== undefined ? normalizeBackendUrl(updates.lanUrl) : current.lanUrl,
-    remoteUrl:
-      updates.remoteUrl !== undefined ? normalizeBackendUrl(updates.remoteUrl) : current.remoteUrl,
+    lanUrl: nextLan,
+    remoteUrl: nextRemote,
+    lanUrls: updates.lanUrls !== undefined
+      ? normalizeUrlList(nextLan, updates.lanUrls)
+      : updates.lanUrl !== undefined
+        ? normalizeUrlList(nextLan, [])
+        : normalizeUrlList(nextLan, current.lanUrls),
+    remoteUrls: updates.remoteUrls !== undefined
+      ? normalizeUrlList(nextRemote, updates.remoteUrls)
+      : updates.remoteUrl !== undefined
+        ? normalizeUrlList(nextRemote, [])
+        : normalizeUrlList(nextRemote, current.remoteUrls),
     deviceToken:
       updates.deviceToken !== undefined ? String(updates.deviceToken).trim() : current.deviceToken,
     autoWebBundleSync:
@@ -167,7 +219,12 @@ export function clearMobileConnectionConfig(): void {
 
 export function hasConfiguredRemoteBackend(config?: MobileConnectionConfig): boolean {
   const cfg = config ?? getMobileConnectionConfig();
-  return Boolean(cfg.lanUrl || cfg.remoteUrl);
+  return Boolean(
+    cfg.lanUrl
+    || cfg.remoteUrl
+    || (cfg.lanUrls && cfg.lanUrls.length > 0)
+    || (cfg.remoteUrls && cfg.remoteUrls.length > 0)
+  );
 }
 
 /**
@@ -193,6 +250,8 @@ function decodeBase64Utf8(raw: string): string {
 export function parsePairingCode(rawCode: string): {
   lanUrl: string;
   remoteUrl: string;
+  lanUrls?: string[];
+  remoteUrls?: string[];
   deviceToken: string;
 } {
   const clean = rawCode.trim();
@@ -232,10 +291,25 @@ export function parsePairingCode(rawCode: string): {
         ? parsed.remoteUrl
         : '';
 
-  const lanUrl = rawLan.trim() ? normalizeBackendUrl(rawLan) : '';
-  const remoteUrl = rawRemote.trim() ? normalizeBackendUrl(rawRemote) : '';
+  const lanUrls = normalizeUrlList(rawLan.trim(), parsed.lan_urls ?? parsed.lanUrls);
+  const remoteUrls = normalizeUrlList(rawRemote.trim(), parsed.remote_urls ?? parsed.remoteUrls);
+  const lanUrl = lanUrls[0] ?? '';
+  const remoteUrl = remoteUrls[0] ?? '';
   if (!lanUrl && !remoteUrl) throw new Error('配对码缺少主机地址');
-  return { lanUrl, remoteUrl, deviceToken };
+  const out: {
+    lanUrl: string;
+    remoteUrl: string;
+    lanUrls?: string[];
+    remoteUrls?: string[];
+    deviceToken: string;
+  } = { lanUrl, remoteUrl, deviceToken };
+  if (lanUrls.length > 1 || Array.isArray(parsed.lan_urls) || Array.isArray(parsed.lanUrls)) {
+    out.lanUrls = lanUrls;
+  }
+  if (remoteUrls.length > 1 || Array.isArray(parsed.remote_urls) || Array.isArray(parsed.remoteUrls)) {
+    out.remoteUrls = remoteUrls;
+  }
+  return out;
 }
 
 export function getLocalBundleSha256(): string | null {

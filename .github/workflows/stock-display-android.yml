@@ -2,7 +2,7 @@ name: Stock display Android fixture acceptance
 on:
   push:
     branches: [sol/mobile-independent-market-20261203]
-    paths: ['.github/workflows/stock-display-android.yml', 'e2e/verify_stock_display_fixture.mjs']
+    paths: ['.github/workflows/stock-display-android.yml', 'e2e/verify_stock_display_fixture.mjs', 'src/**', 'mobile_projection_manifest.json']
   workflow_dispatch:
 permissions:
   contents: read

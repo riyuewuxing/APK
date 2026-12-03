@@ -5,9 +5,12 @@
 
 import { apiRequestJson, captureApiAuthorizationGuard } from './apiClient';
 import { readOfflineSnapshotAsync } from './offlineCache';
-import { getMobileCacheScope, isNativeApp } from '@/platform/runtime';
+import { getMobileCacheScope, hasConfiguredRemoteBackend, isNativeApp } from '@/platform/runtime';
 import { fetchIndependentGlobalOverview, readIndependentGlobalSnapshot, independentBoardFromOverview } from './independentGlobalMarket';
-import { fetchIndependentGlobalQuotes, fetchIndependentGlobalChart, searchIndependentGlobalSymbols } from './independentGlobalStock';
+import { fetchIndependentGlobalQuotes, fetchIndependentGlobalChart, parseIndependentSymbol, searchIndependentGlobalSymbols } from './independentGlobalStock';
+import { GLOBAL_ZH_NAMES } from './globalZhNames';
+import { loadSwr } from './swrStore';
+import { sdk } from './sdk';
 
 export type GlobalMarketId = 'cn' | 'hk' | 'us' | 'jp' | 'kr' | 'eu';
 export type OuterMarketId = Exclude<GlobalMarketId, 'cn'>;
@@ -70,9 +73,10 @@ export interface GlobalStockRow {
   currency: string;
   value_currency?: string;
   volume_unit?: 'lot' | 'share';
-  prev_close?: number | null;
   currency_note?: string;
+  amount_note?: string;
   price: number | null;
+  prev_close?: number | null;
   change_pct: number | null;
   volume?: number | null;
   market_cap?: number | null;
@@ -103,7 +107,7 @@ export interface GlobalSectorRow {
 }
 
 export interface GlobalMarketOverviewResponse {
-  mobile_source?: 'tradingview_mobile';
+  mobile_source?: string;
   market: OuterMarketId;
   market_label: string;
   currency: string;
@@ -232,29 +236,11 @@ export function fetchGlobalMarketOverview(
     }
     return fetchIndependentGlobalOverview(market, sortBy, limit, signal, force).catch(async error => {
       if (signal?.aborted) throw error;
-      try {
-        let usedBackendCache = false;
-        const backend = await apiRequestJson<GlobalMarketOverviewResponse>(
-          `/api/market/global/overview?${params.toString()}`, { signal, timeoutMs: 8000, onCacheFallback: () => { usedBackendCache = true; } }
-        );
-        if (backend.market === market && backend.status === 'OK' && backend.stocks.length > 0) {
-          if (usedBackendCache || backend.stale) {
-            const local = readIndependentGlobalSnapshot(market, sortBy, limit);
-            if (local) return local;
-            return {...backend, stale:true, session:{...backend.session,label:'电脑历史快照'}, warnings:[...backend.warnings,'电脑历史快照 · 非实时；保留原始行情时间。']};
-          }
-          return backend;
-        }
-      } catch (backendError) {
-        if (signal?.aborted) throw backendError;
-      }
-      if (signal?.aborted) throw error;
       const cached = readIndependentGlobalSnapshot(market, sortBy, limit);
-      if (cached) return cached;
-      // The existing desktop sync bundle explicitly stores market_cap/160.
-      // Prefer the exact request above; only display a narrower historic sample
-      // when the larger request fails. Do not re-key it or claim live coverage.
-      if (sortBy === 'market_cap' && limit > 160) {
+      if (cached) return { ...cached, warnings: [...cached.warnings, '实时行情源暂不可达：请检查手机网络或系统代理，联网后手动刷新。'] };
+      // Only read already-synced local offline cache when no live/public snapshot exists;
+      // never call desktop /api/market/global/* over the network from ordinary market routes.
+      if (sortBy === 'market_cap' && limit > 160 && hasConfiguredRemoteBackend()) {
         authGuard.assertCurrent();
         signal?.throwIfAborted();
         const bundledPath = '/api/market/global/overview?' + new URLSearchParams({ market, sort_by: 'market_cap', limit: '160' });
@@ -267,16 +253,21 @@ export function fetchGlobalMarketOverview(
             typeof data.as_of_bj === 'string' && data.as_of_bj.length > 0 &&
             Array.isArray(data.stocks) && data.stocks.length > 0 &&
             Array.isArray(data.warnings) && data.session) {
-          return { ...data, stale: true, session: { ...data.session, label: '电脑历史快照' },
-            warnings: [...data.warnings, '电脑已同步的最多 160 条历史行情 · 非实时；保留原始行情时间，非完整在线范围。'] };
+          return { ...data, stale: true, session: { ...data.session, label: '本地历史快照' },
+            warnings: [...data.warnings, '已同步的历史行情快照 · 非实时；保留原始行情时间。'] };
         }
       }
       throw error;
     });
   }
-  return apiRequestJson<GlobalMarketOverviewResponse>(
-    `/api/market/global/overview?${params.toString()}`,
-    { signal }
+  void signal;
+  return loadSwr(
+    `global-overview:${market}:${sortBy}:${limit}`,
+    () =>
+      apiRequestJson<GlobalMarketOverviewResponse>(
+        `/api/market/global/overview?${params.toString()}`
+      ),
+    { freshTtlMs: 30_000, staleTtlMs: 10 * 60 * 1000, force }
   );
 }
 
@@ -290,11 +281,6 @@ export function fetchGlobalBoardConstituents(
   const params = new URLSearchParams({ sort_by: sortBy, limit: String(limit) });
   if (isNativeApp()) {
     return fetchGlobalMarketOverview(market, sortBy, 500, signal).then(overview => {
-      if (!overview.mobile_source) {
-        return apiRequestJson<GlobalBoardConstituentsResponse>(
-          `/api/market/global/boards/${encodeURIComponent(market)}/${encodeURIComponent(sectorKey)}/constituents?${params.toString()}`, { signal }
-        );
-      }
       return independentBoardFromOverview(overview, sectorKey, limit);
     });
   }
@@ -304,18 +290,151 @@ export function fetchGlobalBoardConstituents(
   );
 }
 
-export function fetchGlobalQuotes(
+function mapHkQuoteToGlobalRow(q: Awaited<ReturnType<typeof sdk.quotes.hk>>[number]): GlobalStockRow {
+  const digits = String(q.code ?? '').replace(/^hk/i, '').padStart(5, '0');
+  const symbol = `hk${digits}`;
+  const marketCap = q.totalMarketCap !== null && Number.isFinite(q.totalMarketCap) ? q.totalMarketCap * 1e8 : null;
+  const zhName = GLOBAL_ZH_NAMES[symbol] || q.name || symbol;
+  return {
+    symbol,
+    raw_code: digits,
+    market: 'hk',
+    name: zhName,
+    en_name: q.name || symbol,
+    exchange: 'HKEX',
+    currency: q.currency || 'HKD',
+    value_currency: q.currency || 'HKD',
+    volume_unit: 'share',
+    price: Number.isFinite(q.price) && q.price > 0 ? q.price : null,
+    prev_close: Number.isFinite(q.prevClose) && q.prevClose > 0 ? q.prevClose : null,
+    change_pct: Number.isFinite(q.changePercent) ? q.changePercent : null,
+    volume: Number.isFinite(q.volume) ? q.volume : null,
+    market_cap: marketCap,
+    amount: Number.isFinite(q.amount) && q.amount > 0 ? q.amount : null,
+    pe_ttm: null,
+    sector_key: 'other',
+    sector: '港股',
+    industry: '港股',
+    source: 'stock_sdk_hk',
+  };
+}
+
+function mapUsQuoteToGlobalRow(q: Awaited<ReturnType<typeof sdk.quotes.us>>[number]): GlobalStockRow {
+  const raw = String(q.code ?? '').replace(/^us/i, '').toUpperCase();
+  const symbol = `us${raw}`;
+  const marketCap = q.totalMarketCap !== null && Number.isFinite(q.totalMarketCap) ? q.totalMarketCap * 1e8 : null;
+  const zhName = GLOBAL_ZH_NAMES[symbol] || q.name || symbol;
+  return {
+    symbol,
+    raw_code: raw,
+    market: 'us',
+    name: zhName,
+    en_name: q.name || symbol,
+    currency: 'USD',
+    value_currency: 'USD',
+    volume_unit: 'share',
+    price: Number.isFinite(q.price) && q.price > 0 ? q.price : null,
+    prev_close: Number.isFinite(q.prevClose) && q.prevClose > 0 ? q.prevClose : null,
+    change_pct: Number.isFinite(q.changePercent) ? q.changePercent : null,
+    volume: Number.isFinite(q.volume) ? q.volume : null,
+    market_cap: marketCap,
+    amount: Number.isFinite(q.amount) && q.amount > 0 ? q.amount : null,
+    pe_ttm: q.pe ?? null,
+    sector_key: 'other',
+    sector: '美股',
+    industry: '美股',
+    source: 'stock_sdk_us',
+  };
+}
+
+function computeSimpleMa(values: number[], idx: number, period: number): number | null {
+  if (idx + 1 < period) return null;
+  let sum = 0;
+  for (let i = idx + 1 - period; i <= idx; i += 1) sum += values[i];
+  return Math.round((sum / period) * 1e6) / 1e6;
+}
+
+export async function fetchGlobalQuotes(
   symbols: string[],
   signal?: AbortSignal
 ): Promise<GlobalQuotesResponse> {
   const params = new URLSearchParams({ symbols: symbols.join(',') });
   if (isNativeApp()) {
-    return fetchIndependentGlobalQuotes(symbols, signal).catch(error => {
-      if (signal?.aborted) throw error;
-      return apiRequestJson<GlobalQuotesResponse>(
-        `/api/market/global/quotes?${params.toString()}`, {signal, timeoutMs:8000, fallbackToCache:false}
-      );
-    });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const unique = [...new Set(symbols.map((s) => s.trim()).filter(Boolean))];
+    const hkSpecs: Array<{ canonical: string; raw: string }> = [];
+    const usSpecs: Array<{ canonical: string; raw: string }> = [];
+    const otherSymbols: string[] = [];
+
+    for (const sym of unique) {
+      const spec = parseIndependentSymbol(sym);
+      if (spec?.market === 'hk') {
+        hkSpecs.push({ canonical: spec.canonical, raw: spec.canonical.slice(2) });
+      } else if (spec?.market === 'us') {
+        usSpecs.push({ canonical: spec.canonical, raw: spec.raw });
+      } else {
+        otherSymbols.push(sym);
+      }
+    }
+
+    const bySymbol = new Map<string, GlobalStockRow>();
+    const warnings: string[] = [];
+    const fallbackSymbols = [...otherSymbols];
+
+    const [hkRes, usRes] = await Promise.allSettled([
+      hkSpecs.length > 0 ? sdk.quotes.hk(hkSpecs.map((s) => s.raw)) : Promise.resolve([]),
+      usSpecs.length > 0 ? sdk.quotes.us(usSpecs.map((s) => s.raw)) : Promise.resolve([]),
+    ]);
+
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    if (hkRes.status === 'fulfilled') {
+      for (const q of hkRes.value) {
+        const mapped = mapHkQuoteToGlobalRow(q);
+        if (mapped.price !== null) bySymbol.set(mapped.symbol, mapped);
+      }
+      for (const spec of hkSpecs) {
+        if (!bySymbol.has(spec.canonical)) fallbackSymbols.push(spec.canonical);
+      }
+    } else if (hkSpecs.length > 0) {
+      fallbackSymbols.push(...hkSpecs.map((s) => s.canonical));
+    }
+
+    if (usRes.status === 'fulfilled') {
+      for (const q of usRes.value) {
+        const mapped = mapUsQuoteToGlobalRow(q);
+        if (mapped.price !== null) bySymbol.set(mapped.symbol, mapped);
+      }
+      for (const spec of usSpecs) {
+        if (!bySymbol.has(spec.canonical)) fallbackSymbols.push(spec.canonical);
+      }
+    } else if (usSpecs.length > 0) {
+      fallbackSymbols.push(...usSpecs.map((s) => s.canonical));
+    }
+
+    if (fallbackSymbols.length > 0) {
+      try {
+        const ind = await fetchIndependentGlobalQuotes(fallbackSymbols, signal);
+        for (const item of ind.items) {
+          if (!bySymbol.has(item.symbol)) bySymbol.set(item.symbol, item);
+        }
+        warnings.push(...ind.warnings);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        if (bySymbol.size === 0) throw err;
+      }
+    }
+
+    const items = unique
+      .map((sym) => parseIndependentSymbol(sym)?.canonical ?? sym)
+      .flatMap((canon) => (bySymbol.has(canon) ? [bySymbol.get(canon)!] : []));
+    return {
+      items,
+      count: items.length,
+      warnings,
+      research_only: true,
+      execution_allowed: false,
+    };
   }
   return apiRequestJson<GlobalQuotesResponse>(
     `/api/market/global/quotes?${params.toString()}`,
@@ -323,22 +442,163 @@ export function fetchGlobalQuotes(
   );
 }
 
-export function fetchGlobalChart(
+export async function fetchGlobalChart(
   symbol: string,
   period: 'timeline' | 'daily' | 'weekly' | '5' | '15' | '30' | '60',
   signal?: AbortSignal
 ): Promise<GlobalChartResponse> {
   const params = new URLSearchParams({ symbol, period });
   if (isNativeApp()) {
-    return fetchIndependentGlobalChart(symbol, period, signal).catch(async error => {
-      if (signal?.aborted) throw error;
-      let fromCache = false;
-      const result = await apiRequestJson<GlobalChartResponse>(
-        `/api/market/global/chart?${params.toString()}`, {signal, timeoutMs:8000, onCacheFallback:()=>{fromCache=true;}}
-      );
-      if (!(period==='timeline'?result.data?.length:result.bars?.length)) throw error;
-      return fromCache ? {...result,stale:true,warnings:[...result.warnings,'电脑历史图表快照 · 非实时']} : result;
-    });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const spec = parseIndependentSymbol(symbol);
+    if (spec && (spec.market === 'hk' || spec.market === 'us')) {
+      try {
+        const sdkCode = spec.market === 'hk' ? spec.canonical.slice(2) : spec.raw;
+        const currency = spec.market === 'hk' ? 'HKD' : 'USD';
+        const tz = spec.market === 'hk' ? 'Asia/Hong_Kong' : 'America/New_York';
+        if (period === 'timeline') {
+          const rows = spec.market === 'hk'
+            ? await sdk.kline.hkMinute(sdkCode, { period: '1' })
+            : await sdk.kline.usMinute(sdkCode, { period: '1' });
+          if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+          if (Array.isArray(rows) && rows.length > 0) {
+            const latestDate = String(rows[rows.length - 1]?.time ?? '').slice(0, 10);
+            const dayRows = latestDate ? rows.filter((r) => String(r.time ?? '').startsWith(latestDate)) : rows;
+            const data: GlobalTimelinePoint[] = [];
+            for (const r of dayRows) {
+              const price = r.close ?? r.open;
+              if (price === null || !Number.isFinite(price) || price <= 0) continue;
+              const tStr = String(r.time ?? '');
+              const rawAvg = 'avgPrice' in r ? r.avgPrice : null;
+              data.push({
+                time: tStr.length >= 16 ? tStr.slice(11, 16) : tStr,
+                price,
+                avgPrice: typeof rawAvg === 'number' && Number.isFinite(rawAvg) ? rawAvg : price,
+                volume: r.volume ?? 0,
+              });
+            }
+            if (data.length > 0) {
+              return {
+                symbol: spec.canonical,
+                market: spec.market,
+                currency,
+                exchange_tz: tz,
+                date: latestDate,
+                period,
+                data,
+                source: `stock_sdk_${spec.market}_timeline`,
+                stale: false,
+                warnings: ['手机直连公开分时行情，可能存在短暂延迟。'],
+                research_only: true,
+                execution_allowed: false,
+              };
+            }
+          }
+        } else if (period === 'daily' || period === 'weekly') {
+          const rows = spec.market === 'hk'
+            ? await sdk.kline.hk(sdkCode, { period })
+            : await sdk.kline.us(sdkCode, { period });
+          if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+          if (Array.isArray(rows) && rows.length > 0) {
+            const bars: GlobalChartBar[] = [];
+            const closes: number[] = [];
+            for (const r of rows) {
+              if (
+                r.open === null || r.high === null || r.low === null || r.close === null
+                || !Number.isFinite(r.open) || !Number.isFinite(r.high) || !Number.isFinite(r.low) || !Number.isFinite(r.close)
+                || r.close <= 0
+              ) {
+                continue;
+              }
+              closes.push(r.close);
+              const idx = closes.length - 1;
+              bars.push({
+                date: r.date,
+                time: r.date,
+                open: r.open,
+                close: r.close,
+                high: r.high,
+                low: r.low,
+                volume: r.volume ?? 0,
+                ma: {
+                  ma5: computeSimpleMa(closes, idx, 5),
+                  ma10: computeSimpleMa(closes, idx, 10),
+                  ma20: computeSimpleMa(closes, idx, 20),
+                },
+              });
+            }
+            if (bars.length > 0) {
+              return {
+                symbol: spec.canonical,
+                market: spec.market,
+                currency,
+                exchange_tz: tz,
+                period,
+                bars,
+                source: `stock_sdk_${spec.market}_kline`,
+                stale: false,
+                warnings: ['手机直连公开历史 K 线数据。'],
+                research_only: true,
+                execution_allowed: false,
+              };
+            }
+          }
+        } else {
+          const rows = spec.market === 'hk'
+            ? await sdk.kline.hkMinute(sdkCode, { period })
+            : await sdk.kline.usMinute(sdkCode, { period });
+          if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+          if (Array.isArray(rows) && rows.length > 0) {
+            const bars: GlobalChartBar[] = [];
+            const closes: number[] = [];
+            for (const r of rows) {
+              if (
+                r.open === null || r.high === null || r.low === null || r.close === null
+                || !Number.isFinite(r.open) || !Number.isFinite(r.high) || !Number.isFinite(r.low) || !Number.isFinite(r.close)
+                || r.close <= 0
+              ) {
+                continue;
+              }
+              closes.push(r.close);
+              const idx = closes.length - 1;
+              bars.push({
+                date: r.time,
+                time: r.time,
+                open: r.open,
+                close: r.close,
+                high: r.high,
+                low: r.low,
+                volume: r.volume ?? 0,
+                ma: {
+                  ma5: computeSimpleMa(closes, idx, 5),
+                  ma10: computeSimpleMa(closes, idx, 10),
+                  ma20: computeSimpleMa(closes, idx, 20),
+                },
+              });
+            }
+            if (bars.length > 0) {
+              return {
+                symbol: spec.canonical,
+                market: spec.market,
+                currency,
+                exchange_tz: tz,
+                period,
+                bars,
+                source: `stock_sdk_${spec.market}_minute`,
+                stale: false,
+                warnings: ['手机直连公开分钟 K 线数据。'],
+                research_only: true,
+                execution_allowed: false,
+              };
+            }
+          }
+        }
+      } catch (sdkErr) {
+        if (signal?.aborted) throw sdkErr;
+      }
+    }
+
+    return fetchIndependentGlobalChart(symbol, period, signal);
   }
   return apiRequestJson<GlobalChartResponse>(
     `/api/market/global/chart?${params.toString()}`,
@@ -353,19 +613,7 @@ export function searchGlobalSymbols(
 ): Promise<GlobalSearchResponse> {
   const params = new URLSearchParams({ q: query, limit: String(limit) });
   if (isNativeApp()) {
-    return searchIndependentGlobalSymbols(query, limit, signal).then(async result=>{
-      if(result.items.length || !query.trim() || signal?.aborted)return result;
-      try{
-        return await apiRequestJson<GlobalSearchResponse>(
-          `/api/market/global/search?${params.toString()}`, {signal,timeoutMs:8000,fallbackToCache:false}
-        );
-      }catch(error){if(signal?.aborted)throw error;return result;}
-    },error=>{
-      if(signal?.aborted)throw error;
-      return apiRequestJson<GlobalSearchResponse>(
-        `/api/market/global/search?${params.toString()}`, {signal,timeoutMs:8000,fallbackToCache:false}
-      );
-    });
+    return searchIndependentGlobalSymbols(query, limit, signal);
   }
   return apiRequestJson<GlobalSearchResponse>(
     `/api/market/global/search?${params.toString()}`,

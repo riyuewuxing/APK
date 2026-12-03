@@ -1,0 +1,70 @@
+{
+  "scope": "reviewed public mobile transport and public market adapter only; not whole private app or release",
+  "files": [
+    {
+      "path": "src/platform/runtime.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/apiClient.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/apiClient.test.ts",
+      "exact": false,
+      "reason": "synthetic remote IP replacement"
+    },
+    {
+      "path": "src/services/swrStore.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/globalMarketsApi.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/globalMarketsApi.test.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/independentGlobalMarket.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/independentGlobalMarket.test.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/independentGlobalStock.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/independentGlobalStock.test.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/mobileNativeHttp.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/mobileNativeHttp.test.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/mobileCircuitBreaker.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/mobileCircuitBreaker.test.ts",
+      "exact": true
+    },
+    {
+      "path": "src/services/globalZhNames.ts",
+      "exact": true
+    },
+    {
+      "path": "src/utils/textSanitize.ts",
+      "exact": true
+    }
+  ]
+}

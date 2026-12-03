@@ -18,6 +18,7 @@ import {
   readOfflineSnapshotAsync,
   writeOfflineSnapshot,
 } from './offlineCache';
+import { clearSwrCache } from './swrStore';
 
 class HttpStatusError extends Error {
   status: number;
@@ -29,6 +30,16 @@ class HttpStatusError extends Error {
 }
 
 export type BackendChannel = 'same_origin' | 'lan' | 'remote' | 'offline';
+export type ProbeErrorKind = 'timeout' | 'refused' | 'auth' | 'http' | 'network' | 'payload';
+
+export interface EndpointProbeDetail {
+  channel: 'lan' | 'remote';
+  url: string;
+  reachable: boolean;
+  latencyMs: number | null;
+  errorKind: ProbeErrorKind | null;
+  error: string | null;
+}
 
 export interface BackendStatusSnapshot {
   channel: BackendChannel;
@@ -38,6 +49,7 @@ export interface BackendStatusSnapshot {
   offlineSnapshotFetchedAt: string | null;
   lastError: string | null;
   remoteBundleSha256: string | null;
+  endpoints?: EndpointProbeDetail[];
 }
 
 export interface ChannelProbeResult {
@@ -45,6 +57,7 @@ export interface ChannelProbeResult {
   latencyMs: number | null;
   health: Record<string, unknown> | null;
   error: string | null;
+  errorKind?: ProbeErrorKind | null;
 }
 
 class PairingChangedError extends Error {
@@ -65,7 +78,7 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
 const HEAVY_REQUEST_TIMEOUT_MS = 60_000;
 
 function requestTimeoutForPath(path: string): number {
-  return /\/api\/(?:research\/|quantstats\/tearsheet|eod\/analyze-vetting|market\/pit-sync\?sync=true)/i.test(
+  return /\/api\/(?:research\/|quantstats\/tearsheet|eod\/analyze-vetting|market\/pit-sync\?sync=true|mobile\/offline-bundle)/i.test(
     path
   )
     ? HEAVY_REQUEST_TIMEOUT_MS
@@ -133,6 +146,7 @@ let statusSnapshot: BackendStatusSnapshot = {
   offlineSnapshotFetchedAt: null,
   lastError: null,
   remoteBundleSha256: null,
+  endpoints: [],
 };
 
 const statusListeners = new Set<(snapshot: BackendStatusSnapshot) => void>();
@@ -169,6 +183,7 @@ export function resetApiClientState(): void {
   cachedChannel = null;
   pendingProbe = null;
   probeGeneration += 1;
+  clearSwrCache();
   statusSnapshot = {
     channel: 'same_origin',
     activeBaseUrl: '',
@@ -177,6 +192,7 @@ export function resetApiClientState(): void {
     offlineSnapshotFetchedAt: null,
     lastError: null,
     remoteBundleSha256: null,
+    endpoints: [],
   };
   notifyAuthorizationChange();
 }
@@ -186,9 +202,17 @@ export function shouldUseRemoteDualChannel(): boolean {
   return isNativeApp() || hasConfiguredRemoteBackend(cfg);
 }
 
+function hasControlOrBackslash(path: string): boolean {
+  for (let i = 0; i < path.length; i += 1) {
+    const code = path.charCodeAt(i);
+    if (code === 0x5c || code <= 0x20) return true;
+  }
+  return false;
+}
+
 export function buildApiUrl(path: string, baseUrl: string): string {
   // Never resolve a protocol-relative, external or traversal URL with a bearer token.
-  if (!path.startsWith('/api/') || /[\\\x00-\x20]/.test(path) || path.includes('#')) {
+  if (!path.startsWith('/api/') || hasControlOrBackslash(path) || path.includes('#')) {
     throw new Error('无效 API 路径');
   }
   const parsed = new URL(path, 'https://api.invalid');
@@ -198,18 +222,38 @@ export function buildApiUrl(path: string, baseUrl: string): string {
   return normalizeBackendUrl(baseUrl) + path;
 }
 
+function classifyProbeError(err: unknown, timeoutMs: number): { kind: ProbeErrorKind; text: string } {
+  const msg = err instanceof Error ? err.message : String(err);
+  const name = err instanceof Error ? err.name : '';
+  if (name === 'TimeoutError' || name === 'AbortError' || /timeout|timed out|aborted/i.test(msg)) {
+    return { kind: 'timeout', text: `连接超时 (${Math.ceil(timeoutMs / 1000)}s)` };
+  }
+  if (/ECONNREFUSED|ERR_CONNECTION_REFUSED|Failed to connect|Connection refused/i.test(msg)) {
+    return { kind: 'refused', text: '端口拒绝连接（请核对电脑端网关是否启动及实际监听端口）' };
+  }
+  if (/HTTP 401|HTTP 403/i.test(msg)) {
+    return { kind: 'auth', text: msg };
+  }
+  if (/HTTP \d+/i.test(msg)) {
+    return { kind: 'http', text: msg };
+  }
+  return { kind: 'network', text: msg || '网络不可达' };
+}
+
 export async function probeBackendHealth(
   baseUrl: string,
   timeoutMs: number
 ): Promise<ChannelProbeResult> {
-  if (typeof fetch !== 'function') {
-    return { reachable: false, latencyMs: null, health: null, error: 'fetch unavailable' };
-  }
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const healthUrl = buildApiUrl('/api/health', cleanBase);
+  const startedAt = Date.now();
+
+  // Use the same Capacitor-patched fetch transport as authenticated workstation calls.
+  if (typeof fetch !== 'function') {
+    return { reachable: false, latencyMs: null, health: null, error: 'fetch unavailable', errorKind: 'network' };
+  }
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-  const startedAt = Date.now();
   try {
     const resp = await fetch(healthUrl, {
       method: 'GET',
@@ -220,11 +264,13 @@ export async function probeBackendHealth(
     });
     const latencyMs = Math.max(1, Date.now() - startedAt);
     if (!resp.ok) {
+      const kind: ProbeErrorKind = resp.status === 401 || resp.status === 403 ? 'auth' : 'http';
       return {
         reachable: false,
         latencyMs,
         health: null,
         error: `HTTP ${resp.status}`,
+        errorKind: kind,
       };
     }
     const data = (await resp.json()) as Record<string, unknown>;
@@ -234,15 +280,18 @@ export async function probeBackendHealth(
         latencyMs,
         health: null,
         error: 'health payload not ok',
+        errorKind: 'payload',
       };
     }
-    return { reachable: true, latencyMs, health: data, error: null };
+    return { reachable: true, latencyMs, health: data, error: null, errorKind: null };
   } catch (err) {
+    const classified = classifyProbeError(err, timeoutMs);
     return {
       reachable: false,
       latencyMs: null,
       health: null,
-      error: err instanceof Error ? err.message : String(err),
+      error: classified.text,
+      errorKind: classified.kind,
     };
   } finally {
     if (timer) clearTimeout(timer);
@@ -278,26 +327,57 @@ export async function resolveActiveBackendBase(forceRefresh = false): Promise<Re
     if (generation !== probeGeneration) throw new PairingChangedError();
   };
   const run = async (): Promise<ResolvedBackend> => {
-    for (const [baseUrl, channel, timeout] of [
-      [cfg.lanUrl, 'lan', LAN_PROBE_TIMEOUT_MS],
-      [cfg.remoteUrl, 'remote', REMOTE_PROBE_TIMEOUT_MS],
-    ] as const) {
-      if (!baseUrl) continue;
-      const probe = await probeBackendHealth(baseUrl, timeout);
+    const lanCandidates = [...new Set([cfg.lanUrl, ...(cfg.lanUrls ?? [])].filter(Boolean))];
+    const remoteCandidates = [...new Set([cfg.remoteUrl, ...(cfg.remoteUrls ?? [])].filter(Boolean))];
+    const candidates: Array<{ baseUrl: string; channel: 'lan' | 'remote'; timeout: number }> = [
+      ...lanCandidates.map((baseUrl) => ({ baseUrl, channel: 'lan' as const, timeout: LAN_PROBE_TIMEOUT_MS })),
+      ...remoteCandidates.map((baseUrl) => ({ baseUrl, channel: 'remote' as const, timeout: REMOTE_PROBE_TIMEOUT_MS })),
+    ];
+    const diagnostics: EndpointProbeDetail[] = [];
+
+    for (const item of candidates) {
+      const probe = await probeBackendHealth(item.baseUrl, item.timeout);
       checkCurrent();
+      diagnostics.push({
+        channel: item.channel,
+        url: item.baseUrl,
+        reachable: probe.reachable,
+        latencyMs: probe.latencyMs,
+        errorKind: probe.errorKind ?? null,
+        error: probe.error,
+      });
       if (!probe.reachable) continue;
-      cachedChannel = { scope, baseUrl, channel, expiresAt: Date.now() + CHANNEL_CACHE_TTL_MS };
-      emitStatus({ channel, activeBaseUrl: baseUrl, lastLatencyMs: probe.latencyMs,
-        lastCheckedAt: new Date().toISOString(), offlineSnapshotFetchedAt: null, lastError: null,
+      cachedChannel = { scope, baseUrl: item.baseUrl, channel: item.channel, expiresAt: Date.now() + CHANNEL_CACHE_TTL_MS };
+      emitStatus({
+        channel: item.channel,
+        activeBaseUrl: item.baseUrl,
+        lastLatencyMs: probe.latencyMs,
+        lastCheckedAt: new Date().toISOString(),
+        offlineSnapshotFetchedAt: null,
+        lastError: null,
         remoteBundleSha256: typeof probe.health?.frontend_bundle_sha256 === 'string'
-          ? probe.health.frontend_bundle_sha256 : null });
-      return { baseUrl, channel };
+          ? probe.health.frontend_bundle_sha256 : null,
+        endpoints: diagnostics,
+      });
+      return { baseUrl: item.baseUrl, channel: item.channel };
     }
     checkCurrent();
+    const summary = diagnostics.length === 0
+      ? '未配置电脑端局域网或 Tailscale 地址'
+      : diagnostics
+          .map((d) => `${d.channel === 'lan' ? '局域网' : '远程私网'} ${d.url}: ${d.error ?? '不可达'}`)
+          .join('；');
     cachedChannel = { scope, baseUrl: '', channel: 'offline', expiresAt: Date.now() + 5000 };
-    emitStatus({ channel: 'offline', activeBaseUrl: '', lastLatencyMs: null,
-      lastCheckedAt: new Date().toISOString(), offlineSnapshotFetchedAt: getLatestOfflineSnapshotTime(scope),
-      lastError: '电脑后端未连接（局域网与远程通道均不可达）', remoteBundleSha256: null });
+    emitStatus({
+      channel: 'offline',
+      activeBaseUrl: '',
+      lastLatencyMs: null,
+      lastCheckedAt: new Date().toISOString(),
+      offlineSnapshotFetchedAt: getLatestOfflineSnapshotTime(scope),
+      lastError: summary,
+      remoteBundleSha256: null,
+      endpoints: diagnostics,
+    });
     return { baseUrl: '', channel: 'offline' };
   };
   const pending = { scope, promise: run() };
@@ -315,6 +395,7 @@ function rejectAuthorization(scope: string, status: number): never {
   pendingProbe = null;
   probeGeneration += 1;
   clearOfflineSnapshots(scope);
+  clearSwrCache();
   notifyAuthorizationChange();
   emitStatus({ lastError: `设备鉴权或访问受限（HTTP ${status}），已停用当前离线快照` });
   throw new HttpStatusError(status, `设备鉴权或访问受限（HTTP ${status}）`, true);
@@ -492,7 +573,7 @@ export async function apiRequestJson<T>(
     // 通道可能切换，清除内存通道缓存以便下次重探；仅真离线/网络不可达时才读取当前配对域快照
     if (shouldUseRemoteDualChannel()) {
       cachedChannel = null;
-      return tryReadCache(err instanceof Error ? err.message : String(err));
+      return await tryReadCache(err instanceof Error ? err.message : String(err));
     }
     throw err;
   }

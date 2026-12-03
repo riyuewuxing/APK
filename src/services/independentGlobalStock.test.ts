@@ -62,8 +62,11 @@ describe('independent individual public market data',()=>{
     expect(result.bars?.length).toBe(2);
     expect(result.warnings.some(w=>w.includes('2 条无效'))).toBe(true);
   });
-  it('does not call unapproved default endpoints',async()=>{
-    await expect(fetchIndependentGlobalChart('usAAPL','daily')).rejects.toThrow('未获准上线');
+  it('uses default mobileCompatFetch transport and fails closed when offline',async()=>{
+    vi.stubGlobal('navigator',{onLine:false});
+    try{
+      await expect(fetchIndependentGlobalChart('usAAPL','daily')).rejects.toThrow('手机网络不可用');
+    }finally{vi.unstubAllGlobals();}
   });
   it('respects cancellation and empty/failed sources',async()=>{
     const c=new AbortController();c.abort();const f=vi.fn(async()=>response({data:[]}));
@@ -71,5 +74,29 @@ describe('independent individual public market data',()=>{
     await expect(fetchIndependentGlobalChart('usAAPL','daily',c.signal,f)).rejects.toMatchObject({name:'AbortError'});
     expect(f).not.toHaveBeenCalled();
     await expect(fetchIndependentGlobalQuotes(['usAAPL'],undefined,f)).rejects.toThrow();
+  });
+  it('falls back to Tencent HK/US chart endpoints when Yahoo rate-limits with 429',async()=>{
+    const f=vi.fn(async(url:RequestInfo|URL)=>{
+      const u=String(url);
+      if(u.includes('yahoo.com'))return new Response('Too Many Requests',{status:429});
+      if(u.includes('day/query?code=hk00700')){
+        return response({code:0,data:{hk00700:{data:[{date:'20261203',prec:'345.000',data:['0930 347.800 1000 347800.0','0931 344.000 3000 1035800.0']}]}}});
+      }
+      if(u.includes('hkfqkline/get')){
+        return response({code:0,data:{hk00700:{qfqday:[['2026-12-02','347.2','345.0','351.4','339.0','24026461'],['2026-12-03','347.8','341.8','347.8','339.6','13525378']]}}});
+      }
+      throw Error('unexpected '+u);
+    });
+    const tl=await fetchIndependentGlobalChart('hk00700','timeline',undefined,f);
+    expect(tl.source).toBe('tencent_mobile_chart');
+    expect(tl.date).toBe('2026-12-03');
+    expect(tl.prevClose).toBe(345);
+    expect(tl.data?.[1]).toMatchObject({time:'09:31',price:344,volume:2000});
+    expect(tl.data?.[1]?.avgPrice).toBeCloseTo(1035800/3000,3);
+
+    const kl=await fetchIndependentGlobalChart('hk00700','daily',undefined,f);
+    expect(kl.source).toBe('tencent_mobile_chart');
+    expect(kl.bars).toHaveLength(2);
+    expect(kl.bars?.[1]).toMatchObject({date:'2026-12-03',open:347.8,close:341.8});
   });
 });
