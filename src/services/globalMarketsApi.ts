@@ -4,6 +4,8 @@
  */
 
 import { apiRequestJson } from './apiClient';
+import { isNativeApp } from '@/platform/runtime';
+import { fetchIndependentGlobalOverview, readIndependentGlobalSnapshot, independentBoardFromOverview } from './independentGlobalMarket';
 
 export type GlobalMarketId = 'cn' | 'hk' | 'us' | 'jp' | 'kr' | 'eu';
 export type OuterMarketId = Exclude<GlobalMarketId, 'cn'>;
@@ -64,11 +66,16 @@ export interface GlobalStockRow {
   exchange?: string;
   country?: string;
   currency: string;
+  value_currency?: string;
+  volume_unit?: 'lot' | 'share';
+  prev_close?: number | null;
   currency_note?: string;
   price: number | null;
   change_pct: number | null;
   volume?: number | null;
   market_cap?: number | null;
+  market_cap_base?: number;
+  amount_base?: number;
   amount?: number | null;
   pe_ttm?: number | null;
   sector_key: string;
@@ -94,6 +101,7 @@ export interface GlobalSectorRow {
 }
 
 export interface GlobalMarketOverviewResponse {
+  mobile_source?: 'tradingview_mobile';
   market: OuterMarketId;
   market_label: string;
   currency: string;
@@ -204,13 +212,31 @@ export function fetchGlobalMarketOverview(
   market: OuterMarketId,
   sortBy: GlobalSortBy = 'market_cap',
   limit = 160,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  force = false
 ): Promise<GlobalMarketOverviewResponse> {
   const params = new URLSearchParams({
     market,
     sort_by: sortBy,
     limit: String(limit),
   });
+  if (isNativeApp()) {
+    return fetchIndependentGlobalOverview(market, sortBy, limit, signal, force).catch(async error => {
+      if (signal?.aborted) throw error;
+      try {
+        const backend = await apiRequestJson<GlobalMarketOverviewResponse>(
+          `/api/market/global/overview?${params.toString()}`, { signal, timeoutMs: 8000 }
+        );
+        if (backend.status === 'OK' && backend.stocks.length > 0) return backend;
+      } catch (backendError) {
+        if (signal?.aborted) throw backendError;
+      }
+      if (signal?.aborted) throw error;
+      const cached = readIndependentGlobalSnapshot(market, sortBy, limit);
+      if (cached) return cached;
+      throw error;
+    });
+  }
   return apiRequestJson<GlobalMarketOverviewResponse>(
     `/api/market/global/overview?${params.toString()}`,
     { signal }
@@ -225,6 +251,16 @@ export function fetchGlobalBoardConstituents(
   signal?: AbortSignal
 ): Promise<GlobalBoardConstituentsResponse> {
   const params = new URLSearchParams({ sort_by: sortBy, limit: String(limit) });
+  if (isNativeApp()) {
+    return fetchGlobalMarketOverview(market, sortBy, 500, signal).then(overview => {
+      if (!overview.mobile_source) {
+        return apiRequestJson<GlobalBoardConstituentsResponse>(
+          `/api/market/global/boards/${encodeURIComponent(market)}/${encodeURIComponent(sectorKey)}/constituents?${params.toString()}`, { signal }
+        );
+      }
+      return independentBoardFromOverview(overview, sectorKey, limit);
+    });
+  }
   return apiRequestJson<GlobalBoardConstituentsResponse>(
     `/api/market/global/boards/${encodeURIComponent(market)}/${encodeURIComponent(sectorKey)}/constituents?${params.toString()}`,
     { signal }
