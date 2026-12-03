@@ -29,6 +29,7 @@ export async function loadMobileMarketRows<T>(
   path = '',
 ): Promise<T> {
   try {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('设备未联网');
     const result = await direct();
     if (Array.isArray(result) && result.length > 0) {
       const retrievedAt = Date.now();
