@@ -29,6 +29,8 @@ import type {
 } from 'stock-sdk';
 import { detectAssetMarket, normalizeStockCode } from '@/utils/format';
 import { apiFetch, shouldUseRemoteDualChannel } from './apiClient';
+import { isNativeApp } from '@/platform/runtime';
+import { isIndependentBoardRead, loadMobileMarketRows } from './mobileMarketRouting';
 
 export type SearchEntityType = 'stock' | 'industry' | 'concept' | 'unsupported';
 
@@ -383,6 +385,13 @@ async function fetchBackendMarketItems<T>(
   url: string,
   fallback: () => Promise<T>
 ): Promise<T> {
+  if (isNativeApp() && isIndependentBoardRead(url)) {
+    return loadMobileMarketRows(fallback, async () => {
+      const { data } = await fetchBackendMarketRaw<{ items?: T }>(url);
+      if (Array.isArray(data?.items)) return data.items;
+      throw new Error(`本地行情代理响应缺少 items：${url}`);
+    });
+  }
   const { data, allowFallback } = await fetchBackendMarketRaw<{ items?: T }>(url);
   if (Array.isArray(data?.items)) {
     return data.items;
