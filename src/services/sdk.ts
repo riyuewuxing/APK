@@ -278,7 +278,7 @@ export async function getHistoryKline(
   const key = getCacheKey('getHistoryKline', symbol, options);
   return withCache(key, DEFAULT_TTL.historyKline, async () => {
     try {
-      return await sdk.kline.cn(symbol, options);
+      return await sdk.kline.cn(normalizeStockCode(symbol), options);
     } catch (err) {
       const backup = await fetchStockKlineFromBackend(symbol, options);
       if (backup) return backup;
@@ -297,7 +297,7 @@ export async function getKlineWithIndicators(
   const key = getCacheKey('getKlineWithIndicators', symbol, options);
   return withCache(key, DEFAULT_TTL.indicatorKline, async () => {
     try {
-      return await sdk.kline.withIndicators(symbol, options);
+      return await sdk.kline.withIndicators(normalizeStockCode(symbol), options);
     } catch (err) {
       const backup = await fetchStockKlineFromBackend(symbol, options);
       if (backup) {
@@ -320,7 +320,7 @@ export async function getMinuteKline(
     endDate?: string;
   }
 ) {
-  return sdk.kline.cnMinute(symbol, options);
+  return sdk.kline.cnMinute(normalizeStockCode(symbol), options);
 }
 
 /**
@@ -329,9 +329,9 @@ export async function getMinuteKline(
 export async function getTodayTimeline(code: string, useCache = false) {
   if (useCache) {
     const key = getCacheKey('getTodayTimeline', code);
-    return withCache(key, DEFAULT_TTL.timeline, () => sdk.quotes.timeline(code));
+    return withCache(key, DEFAULT_TTL.timeline, () => sdk.quotes.timeline(normalizeStockCode(code)));
   }
-  return sdk.quotes.timeline(code);
+  return sdk.quotes.timeline(normalizeStockCode(code));
 }
 
 // ========== 板块 API ==========
