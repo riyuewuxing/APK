@@ -1,7 +1,8 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import type { EChartsReactProps } from 'echarts-for-react';
 import { Loading } from '@/components/common';
 import { isMobileViewport, isNativeApp } from '@/platform/runtime';
+import { constrainChartTooltips } from './chartOptionEnhance';
 
 type LazyEChartProps = Omit<EChartsReactProps, 'echarts'>;
 
@@ -25,9 +26,11 @@ const ReactECharts = lazy(async () => {
 });
 
 export function LazyEChart(props: LazyEChartProps) {
+  const mobileOrNative = isNativeApp() || isMobileViewport();
+  const option = useMemo(() => constrainChartTooltips(props.option, mobileOrNative), [props.option, mobileOrNative]);
   return (
     <Suspense fallback={<Loading size="md" />}>
-      <ReactECharts {...props} />
+      <ReactECharts {...props} option={option} />
     </Suspense>
   );
 }
