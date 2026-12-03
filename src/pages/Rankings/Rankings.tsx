@@ -9,6 +9,7 @@ import { TrendingUp, TrendingDown, BarChart2, RefreshCw } from 'lucide-react';
 import { Card, Tabs, Loading, triggerClickRipple } from '@/components/common';
 import { useBoardData } from '@/contexts';
 import { buildBoardRoute } from '@/services/sdk';
+import { BoardReadStatus } from '@/pages/Boards/BoardReadStatus';
 import {
   formatPercent,
   getChangeColorClass,
@@ -32,7 +33,7 @@ const RANKING_TYPES = [
 
 export function Rankings() {
   const navigate = useNavigate();
-  const { industryList, conceptList, loading } = useBoardData();
+  const { industryList, conceptList, loading, boardStatus } = useBoardData();
   const [rankType, setRankType] = useState<SortKey>('rise');
 
   const sections = useMemo(
@@ -64,6 +65,7 @@ export function Rankings() {
       <div className={styles.content}>
         {sections.map((section) => (
           <Card key={section.type} title={section.title} padding="sm">
+            <BoardReadStatus kind={section.type} status={boardStatus?.[section.type]} />
             <div className={styles.rankTable}>
               <div className={styles.tableHeader}>
                 <span className={styles.colRank}>排名</span>
