@@ -227,8 +227,8 @@ export function MarketsHeatmapView({ overview, onSelectSector }: MarketsHeatmapV
     });
 
     const sortedStocks = [...overview.stocks].sort((a, b) => {
-      const va = sizeMetric === 'amount' ? (a.amount ?? a.market_cap ?? 0) : (a.market_cap ?? a.amount ?? 0);
-      const vb = sizeMetric === 'amount' ? (b.amount ?? b.market_cap ?? 0) : (b.market_cap ?? b.amount ?? 0);
+      const va = sizeMetric === 'amount' ? (a.amount_base ?? a.amount ?? a.market_cap_base ?? a.market_cap ?? 0) : (a.market_cap_base ?? a.market_cap ?? a.amount_base ?? a.amount ?? 0);
+      const vb = sizeMetric === 'amount' ? (b.amount_base ?? b.amount ?? b.market_cap_base ?? b.market_cap ?? 0) : (b.market_cap_base ?? b.market_cap ?? b.amount_base ?? b.amount ?? 0);
       return vb - va;
     });
 
@@ -250,14 +250,15 @@ export function MarketsHeatmapView({ overview, onSelectSector }: MarketsHeatmapV
         children: list.map((st) => {
           const rawSize =
             sizeMetric === 'amount'
-              ? st.amount || st.market_cap || 1
-              : st.market_cap || st.amount || 1;
+              ? (st.amount_base ?? st.amount ?? st.market_cap_base ?? st.market_cap ?? 1)
+              : (st.market_cap_base ?? st.market_cap ?? st.amount_base ?? st.amount ?? 1);
           const pct = st.change_pct ?? 0;
           return {
             name: st.name,
             value: [Math.max(1, rawSize), pct],
             symbolCode: st.symbol,
             currency: st.currency,
+            sizeCurrency: overview.mobile_source ? overview.currency : st.currency,
             price: st.price,
             itemStyle: { color: colorForPct(pct) },
           };
@@ -272,7 +273,7 @@ export function MarketsHeatmapView({ overview, onSelectSector }: MarketsHeatmapV
         formatter: (params: unknown) => {
           const p = params as {
             name: string;
-            data?: { symbolCode?: string; sectorPct?: number; value?: number[]; price?: number; currency?: string };
+            data?: { symbolCode?: string; sectorPct?: number; value?: number[]; price?: number; currency?: string; sizeCurrency?: string };
           };
           if (!p.data?.symbolCode) {
             return `<strong>${p.name}</strong><br/>板块涨跌: ${formatPercent(p.data?.sectorPct ?? 0)}`;
@@ -280,7 +281,7 @@ export function MarketsHeatmapView({ overview, onSelectSector }: MarketsHeatmapV
           const val = p.data.value?.[0] ?? 0;
           const pct = p.data.value?.[1] ?? 0;
           const pctColor = pct > 0 ? colors.rise : pct < 0 ? colors.fall : colors.flat;
-          return `<div style="font-weight:700;margin-bottom:4px">${p.name} <span style="color:${colors.textTertiary};font-weight:400">(${p.data.symbolCode})</span></div>现价: ${p.data.price ?? '--'} ${p.data.currency ?? ''}<br/>涨跌: <b style="color:${pctColor}">${formatPercent(pct)}</b><br/>规模: ${formatMarketValueByCurrency(val, p.data.currency)}`;
+          return `<div style="font-weight:700;margin-bottom:4px">${p.name} <span style="color:${colors.textTertiary};font-weight:400">(${p.data.symbolCode})</span></div>现价: ${p.data.price ?? '--'} ${p.data.currency ?? ''}<br/>涨跌: <b style="color:${pctColor}">${formatPercent(pct)}</b><br/>规模: ${formatMarketValueByCurrency(val, p.data.sizeCurrency ?? p.data.currency)}`;
         },
       },
       series: [
