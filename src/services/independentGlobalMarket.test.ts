@@ -31,9 +31,10 @@ describe('independent global market overview',()=>{
     const calls=fetcher.mock.calls;
     expect(calls).toHaveLength(3);
     expect(storage.get('independent-global-v1:eu')).toBeTruthy();
-    const old=readIndependentGlobalSnapshot('eu','market_cap',500);
+    const old=readIndependentGlobalSnapshot('eu','market_cap',500,true);
     expect(old?.as_of_bj).toBe(result.as_of_bj);
     expect(old?.stale).toBe(true);
+    expect(readIndependentGlobalSnapshot('eu','market_cap',500)).toBeNull();
     expect(independentBoardFromOverview(result,result.sectors[0].board_code,100).total_count).toBe(12);
     expect(()=>independentBoardFromOverview({...result,stocks:result.stocks.slice(0,3)},result.sectors[0].board_code,100)).toThrow('覆盖不完整');
   });
@@ -50,6 +51,9 @@ describe('independent global market overview',()=>{
     await expect(fetchIndependentGlobalOverview('eu','market_cap',500,controller.signal,true,fetcher)).rejects.toMatchObject({name:'AbortError'});
     expect(fetcher).not.toHaveBeenCalled();
     await expect(fetchIndependentGlobalOverview('eu','market_cap',500,undefined,true,async()=>new Response('',{status:503}))).rejects.toThrow('503');
+  });
+  it('refuses default unapproved transport',async()=>{
+    await expect(fetchIndependentGlobalOverview('eu')).rejects.toThrow('未获准上线');
   });
   it('rejects malformed storage rather than mixing markets',()=>{
     const market:OuterMarketId='hk';
