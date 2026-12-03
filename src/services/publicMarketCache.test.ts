@@ -13,9 +13,9 @@ describe('independent public market cache management',()=>{
     ]);
     vi.stubGlobal('localStorage',{getItem:(k:string)=>data.get(k)??null,removeItem:(k:string)=>data.delete(k)});
     try{
-      expect(getPublicMarketCacheStats()).toMatchObject({count:2,oldest:now-100,newest:now});
+      expect(getPublicMarketCacheStats()).toMatchObject({count:1,quarantinedCount:1,oldest:now-100,newest:now-100});
       clearPublicMarketSnapshots();
-      expect(getPublicMarketCacheStats()).toEqual({count:0,approximateBytes:0,oldest:null,newest:null});
+      expect(getPublicMarketCacheStats()).toEqual({count:0,approximateBytes:0,oldest:null,newest:null,quarantinedCount:0});
       expect(data.get('paired-research-fixture')).toBe('keep');
       expect(data.get('independent-global-v1:unreviewed')).toBe('keep');
     }finally{vi.unstubAllGlobals();}
