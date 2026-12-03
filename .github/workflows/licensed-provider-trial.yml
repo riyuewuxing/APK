@@ -21,8 +21,15 @@ jobs:
           import { createLicensedStockProvider } from './src/services/licensedStockProvider.ts';
           const provider = createLicensedStockProvider('demo');
           const identity={symbol:'AAPL',mic:'XNAS',currency:'USD'};
-          const q=await provider.quote(identity);
-          console.log(JSON.stringify({check:'quote',symbol:q.symbol,mic:q.mic,currency:q.currency,validPrice:Number.isFinite(q.price),asOfPresent:!!q.asOf,amountUnknown:q.amount===null,marketCapUnknown:q.marketCap===null}));
-          const c=await provider.chart(identity,'1day',5);
-          console.log(JSON.stringify({check:'chart',count:c.bars.length,timezone:c.exchangeTimezone,ordered:c.bars.every((x,i)=>i===0||x.date>c.bars[i-1].date)}));
+          const q=await provider.quote(identity).catch(e=>{console.log('quote trial unavailable:',e.name);return null});
+          if(q)console.log(JSON.stringify({check:'quote',symbol:q.symbol,mic:q.mic,currency:q.currency,validPrice:Number.isFinite(q.price),asOfPresent:!!q.asOf,amountUnknown:q.amount===null,marketCapUnknown:q.marketCap===null}));
+          const c=await provider.chart(identity,'1day',5).catch(e=>{console.log('chart trial unavailable:',e.name);return null});
+          if(c)console.log(JSON.stringify({check:'chart',count:c.bars.length,timezone:c.exchangeTimezone,ordered:c.bars.every((x,i)=>i===0||x.date>c.bars[i-1].date)}));
+          if(!q||!c){
+            // Official public demo key only; no user credentials, no raw quotes logged.
+            const r=await fetch('https://api.twelvedata.com/time_series?symbol=AAPL&interval=1day&outputsize=5&apikey=demo',{signal:AbortSignal.timeout(10000)});
+            const x=await r.json().catch(()=>({}));
+            console.log(JSON.stringify({check:'documented-demo-diagnostic',http:r.status,providerCode:x.code??null,status:x.status??null,hasMeta:!!x.meta,hasValues:Array.isArray(x.values),mic:x.meta?.mic_code??null}));
+            process.exitCode=1;
+          }
           JS
