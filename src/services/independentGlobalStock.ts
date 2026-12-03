@@ -43,7 +43,8 @@ export function parseIndependentSymbol(input:string):SymbolSpec|null{
 }
 
 function abortCheck(signal?:AbortSignal){if(signal?.aborted)throw new DOMException('Aborted','AbortError');}
-async function getJson(url:string,init:RequestInit,signal?:AbortSignal,fetcher:Fetcher=fetch):Promise<unknown>{
+async function getJson(url:string,init:RequestInit,signal?:AbortSignal,fetcher?:Fetcher):Promise<unknown>{
+  if(!fetcher)throw Error('实验行情源未获准上线');
   abortCheck(signal);
   if(typeof navigator!=='undefined'&&navigator.onLine===false)throw Error('手机网络不可用');
   const controller=new AbortController(),abort=()=>controller.abort();
