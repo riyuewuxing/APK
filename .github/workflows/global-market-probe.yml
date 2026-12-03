@@ -1,37 +1,12 @@
-name: Independent global market provider probe
+# Previous live-source experiment preserved in Git history and completed Actions records.
+name: Archived global-market-probe
 on:
-  push:
-    branches: [sol/mobile-independent-market-20261203]
-    paths: ['.github/workflows/global-market-probe.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  providers:
+  archived:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 1
     steps:
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 24
-      - name: Probe actual global scan schema
-        run: |
-          node --input-type=module <<'JS'
-          const specs={hk:['hongkong',['HKEX']],us:['america',['NASDAQ','NYSE','AMEX']],jp:['japan',['TSE']],kr:['korea',['KRX','KOSDAQ']],eu:['global',['XETR','EURONEXT','LSE','SIX']]};
-          const columns=['name','description','close','change','volume','market_cap_basic','sector','industry','sector.tr','industry.tr','exchange','currency','Value.Traded','price_earnings_ttm','country','type','prev_close_price','change_abs'];
-          const results=await Promise.allSettled(Object.entries(specs).map(async ([market,[region,exchanges]])=>{
-            const body={columns,filter:[{left:'is_primary',operation:'equal',right:true},{left:'exchange',operation:'in_range',right:exchanges},{left:'type',operation:'in_range',right:['stock','dr']}],options:{lang:'zh'},sort:{sortBy:'market_cap_basic',sortOrder:'desc'},range:[0,30]};
-            const r=await fetch('https://scanner.tradingview.com/'+region+'/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
-            const t=await r.text(); if(!r.ok)throw Error(market+' '+r.status+' '+t.slice(0,200));
-            const j=JSON.parse(t); console.log(JSON.stringify({market,status:r.status,total:j.totalCount,count:j.data?.length,first:j.data?.slice(0,2)}));if(!j.data?.length)throw Error(market+' empty');
-          })); console.log(JSON.stringify(results.map(r=>r.status==='rejected'?String(r.reason):'OK')));
-          if(results.some(r=>r.status==='rejected'))process.exitCode=1;
-          JS
-
-      - name: Verify EUR conversion reference
-        run: |
-          node --input-type=module <<'JS'
-          const r=await fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=GBP,CHF,DKK,SEK,NOK,PLN,CZK,HUF,USD',{signal:AbortSignal.timeout(10000)});
-          if(!r.ok)throw Error('FX HTTP '+r.status);
-          const j=await r.json(); console.log(JSON.stringify(j));if(j.base!=='EUR'||!j.rates?.GBP||!j.rates?.CHF)throw Error('missing rates');
-          JS
+      - run: echo "Archived. No automated requests to unreviewed providers. Use the authorized provider acceptance workflow."
