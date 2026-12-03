@@ -556,6 +556,55 @@ async function main() {
   await page.locator('[aria-label="关闭主题抽屉"]').click();
   await sheetLoc.waitFor({ state: 'hidden', timeout: 6000 });
 
+
+  // Mobile projection acceptance: real clicks, scope isolation and reload persistence.
+  await clickBottomTab(page, '市场');
+  await page.locator('[data-font-scope="markets"]').waitFor({state:'visible',timeout:8000});
+  const scopeFontSize = () => page.locator('[data-font-scope="markets"]').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  const baselineFont = await scopeFontSize();
+  const fontTrigger = page.getByTestId('global-font-trigger');
+  await fontTrigger.click();
+  const fontPopover = page.getByTestId('global-font-popover');
+  await fontPopover.waitFor({state:'visible',timeout:8000});
+  const initialFontBox = await fontPopover.boundingBox();
+  if (!initialFontBox || initialFontBox.x < -1 || initialFontBox.x + initialFontBox.width > 413 ||
+      initialFontBox.y < 38 || initialFontBox.y + initialFontBox.height > 915) {
+    throw Error('font popover exceeds mobile safe viewport: ' + JSON.stringify(initialFontBox));
+  }
+  await fontPopover.getByRole('button',{name:/舒适.*115%/}).click();
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--font-scale') === '1.15');
+  const globalFont = await scopeFontSize();
+  if (Math.abs(globalFont / baselineFont - 1.15) > 0.02) throw Error('global font token did not scale');
+  await fontPopover.getByTestId('font-scale-markets').getByRole('button',{name:'放大当前区域字体'}).click();
+  await page.waitForFunction(() => document.querySelector('[data-font-scope="markets"]')?.style.getPropertyValue('--local-font-scale') === '1.05');
+  const localFont = await scopeFontSize();
+  if (Math.abs(localFont / globalFont - 1.05) > 0.02) throw Error('market-local font token did not scale');
+  await page.screenshot({path:path.join(outDir,'16_font_controls.png'),fullPage:false,animations:'disabled'});
+  await page.keyboard.press('Escape');
+  await fontPopover.waitFor({state:'hidden',timeout:6000});
+  await visit('/markets#font115-local105','17_market_font_scaled.png');
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--font-scale') === '1.15' &&
+    document.querySelector('[data-font-scope="markets"]')?.style.getPropertyValue('--local-font-scale') === '1.05');
+  const persistedFont = await scopeFontSize();
+  if (Math.abs(persistedFont-localFont)>0.2) throw Error('font size did not persist on reload');
+  await clickBottomTab(page,'自选');
+  await page.waitForFunction(() => document.querySelector('[data-font-scope="watchlist"]')?.style.getPropertyValue('--local-font-scale') === '1');
+  const watchFont = await page.locator('[data-font-scope="watchlist"]').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  if (Math.abs(watchFont-globalFont)>0.2) throw Error('market scope leaked to watchlist');
+  await clickBottomTab(page,'市场');
+  await page.waitForFunction(() => document.querySelector('[data-font-scope="markets"]')?.style.getPropertyValue('--local-font-scale') === '1.05');
+  await page.getByTestId('global-font-trigger').click();
+  await fontPopover.getByRole('button',{name:'全部还原'}).click();
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--font-scale') === '1' &&
+    document.querySelector('[data-font-scope="markets"]')?.style.getPropertyValue('--local-font-scale') === '1');
+  await page.keyboard.press('Escape');
+  await fontPopover.waitFor({state:'hidden',timeout:6000});
+  const resetFont = await scopeFontSize();
+  if (Math.abs(resetFont-baselineFont)>0.2) throw Error('font reset failed');
+  const fontScaleCheck = {baselineFont,globalFont,localFont,persistedFont,watchFont,resetFont,initialFontBox,passed:true};
+  console.log('Mobile font scaling evidence:',JSON.stringify(fontScaleCheck));
+
   await clickBottomTab(page, '更多');
   await page.locator('[aria-label="更多功能导航"]').waitFor({ state: 'visible', timeout: 8000 });
   await visit('more-drawer', '05_more_drawer.png');
@@ -653,6 +702,7 @@ async function main() {
       renderErrors.length === 0 &&
       crushedHeadingRoutes.length === 0 &&
       toastSafeOk &&
+      fontScaleCheck.passed &&
       screenshots.length >= 13,
     pageErrors,
     consoleErrors,
@@ -663,6 +713,7 @@ async function main() {
     renderErrors,
     crushedHeadingRoutes,
     toastCheck: { ok: toastSafeOk, box: toastBox, text: toastText },
+    fontScaleCheck,
     screenshots,
   };
 

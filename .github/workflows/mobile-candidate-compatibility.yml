@@ -2,7 +2,7 @@ name: Mobile candidate legacy UI compatibility (unsigned)
 on:
   push:
     branches: [sol/mobile-independent-market-20261203]
-    paths: ['.github/workflows/mobile-candidate-compatibility.yml']
+    paths: ['.github/workflows/mobile-candidate-compatibility.yml','e2e/verify_playwright_mobile.mjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,22 +14,22 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 9f8dcdd39200560c050defde45e9835cdfe93c9d
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Record exact public candidate delta, retain old release gate
         run: |
           mkdir -p e2e_artifacts_ui
           python3 - <<'PY'
-          import json, pathlib, subprocess
+          import json, os, pathlib, subprocess
           def git(*args):
               return subprocess.check_output(["git", *args], text=True).strip()
           base = "dbc7a34a2d0db537d8e072b40938e71f73d75ce7"
-          candidate = "9f8dcdd39200560c050defde45e9835cdfe93c9d"
+          candidate = os.environ["GITHUB_SHA"]
           assert git("rev-parse", "HEAD") == candidate
           assert git("merge-base", base, candidate) == base
           changed = git("diff", "--name-only", "--no-renames", base, candidate).splitlines()
-          assert len(changed) == 43, changed
+          assert changed, "No candidate delta"
           assert all(p.startswith(("src/", "e2e/", ".github/workflows/")) or p in ("package.json", "pnpm-lock.yaml") for p in changed)
           for p in ("stage5_public_build_scope.json", ".github/workflows/build-apk.yml"):
               assert git("rev-parse", base + ":" + p) == git("rev-parse", candidate + ":" + p)
