@@ -50,8 +50,8 @@ export function MarketsRankingsView({
     const base = [...overview.stocks];
     if (sortBy === 'change') base.sort((a, b) => (b.change_pct ?? 0) - (a.change_pct ?? 0));
     else if (sortBy === 'change_asc') base.sort((a, b) => (a.change_pct ?? 0) - (b.change_pct ?? 0));
-    else if (sortBy === 'amount') base.sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0));
-    else base.sort((a, b) => (b.market_cap ?? 0) - (a.market_cap ?? 0));
+    else if (sortBy === 'amount') base.sort((a, b) => (b.amount_base ?? b.amount ?? 0) - (a.amount_base ?? a.amount ?? 0));
+    else base.sort((a, b) => (b.market_cap_base ?? b.market_cap ?? 0) - (a.market_cap_base ?? a.market_cap ?? 0));
     if (!kw) return base.slice(0, 80);
     return base
       .filter(
@@ -207,9 +207,9 @@ export function MarketsRankingsView({
                         </td>
                         <td className={styles.hideOnMobile}>{st.industry || st.sector}</td>
                         <td>
-                          <div>{formatMarketValueByCurrency(st.amount, st.currency)}</div>
+                          <div>{formatMarketValueByCurrency(st.amount, st.value_currency ?? st.currency)}</div>
                           <div className={styles.nameSub}>
-                            {formatMarketValueByCurrency(st.market_cap, st.currency)}
+                            {formatMarketValueByCurrency(st.market_cap, st.value_currency ?? st.currency)}
                           </div>
                         </td>
                         <td onClick={(e) => e.stopPropagation()}>
