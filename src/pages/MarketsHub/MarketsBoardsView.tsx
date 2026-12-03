@@ -175,7 +175,7 @@ export function MarketsBoardsView({
                           {formatPercent(st.change_pct)}
                         </td>
                         <td className={styles.hideOnMobile}>{st.industry}</td>
-                        <td>{formatMarketValueByCurrency(st.market_cap, st.currency)}</td>
+                        <td>{formatMarketValueByCurrency(st.market_cap, st.value_currency ?? st.currency)}</td>
                         <td className={styles.hideOnMobile}>{st.pe_ttm != null ? st.pe_ttm.toFixed(1) : '--'}</td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <button
