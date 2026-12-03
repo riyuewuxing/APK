@@ -1,0 +1,45 @@
+{
+  "scope": "Exact original content contract and lint unit-test files; synthetic fixtures only. No private knowledge corpus; not whole-app/four-gate acceptance.",
+  "files": [
+    {
+      "path": "scripts/content_contract.py",
+      "git_blob": "43bae67b51ef14fb8125a1d16b8b4a399baab3c9"
+    },
+    {
+      "path": "scripts/content_lint.py",
+      "git_blob": "50a19b5bf7197e22efc7e6a63e23e6cfdad1097d"
+    },
+    {
+      "path": "scripts/content_pack_compiler.py",
+      "git_blob": "1ca6e90af525a05884f9daf07776a08c8a23f470"
+    },
+    {
+      "path": "scripts/export_legacy_physics_authoring.py",
+      "git_blob": "843d89e0c49daa2c72ee4cf031d53877d81aa3dc"
+    },
+    {
+      "path": "scripts/build_wave3_graph.py",
+      "git_blob": "6ca17a6b2469b24954a0626aefdceb0c511863b1"
+    },
+    {
+      "path": "scripts/verify_workqueue.py",
+      "git_blob": "dc768443f88c63936ef72f5888a0608377f1fdc8"
+    },
+    {
+      "path": "scripts/migrate_physics_to_packs.py",
+      "git_blob": "c076ed28dc53aa39db59ec9cef607532aa14f819"
+    },
+    {
+      "path": "scripts/test_content_contract.py",
+      "git_blob": "472fd2638df16dc0414a777011220a4f71905f1c"
+    },
+    {
+      "path": "scripts/test_content_lint.py",
+      "git_blob": "bf3b05549e626cc8bfe550b0486e1fbb99c4b633"
+    },
+    {
+      "path": "content/schema/structured_block_v1.json",
+      "git_blob": "bcc1d3f2ce1c3f3301efde279072645a1a176673"
+    }
+  ]
+}

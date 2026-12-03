@@ -1,0 +1,42 @@
+name: Exact content contract unit gate projection
+on:
+  push:
+    branches: [validation/knowledge-svg]
+    paths:
+      - 'knowledge-content-contract-probe/**'
+      - '.github/workflows/knowledge-content-contract-probe.yml'
+permissions:
+  contents: read
+jobs:
+  unit-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: knowledge-content-contract-probe
+      - name: Verify exact original unit-test dependencies
+        working-directory: knowledge-content-contract-probe
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          for row in json.loads(pathlib.Path("source-manifest.json").read_text())["files"]:
+              data=pathlib.Path(row["path"]).read_bytes()
+              digest=hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+              assert digest == row["git_blob"], row["path"]
+              print(row["path"],digest)
+          PY
+      - name: Run original official unit-test command on exact projection
+        working-directory: knowledge-content-contract-probe
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          python3 -m unittest scripts/test_content_lint.py scripts/test_content_contract.py 2>&1 | tee evidence/unit-test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-contract-unit-projection
+          path: knowledge-content-contract-probe/evidence/
+          if-no-files-found: warn
+          retention-days: 7

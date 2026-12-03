@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "canonical_types": [
+    {"type":"SUMMARY","payload":"text"},
+    {"type":"DEFINITION","payload":"text"},
+    {"type":"INTUITION","payload":"text"},
+    {"type":"FORMULA","payload":"formula"},
+    {"type":"SYMBOLS","payload":"symbols"},
+    {"type":"UNITS","payload":"units"},
+    {"type":"ASSUMPTIONS","payload":"text"},
+    {"type":"REPRESENTATION","payload":"text"},
+    {"type":"DERIVATION","payload":"text"},
+    {"type":"EXAMPLE","payload":"text"},
+    {"type":"MISCONCEPTION","payload":"text"},
+    {"type":"LIMIT","payload":"text"},
+    {"type":"EXPERIMENT","payload":"text"},
+    {"type":"APPLICATION","payload":"text"},
+    {"type":"HISTORY","payload":"text"},
+    {"type":"FRONTIER","payload":"text"},
+    {"type":"RELATED","payload":"text"},
+    {"type":"REVIEW_PROMPT","payload":"review_prompt"},
+    {"type":"FIGURE","payload":"figure"}
+  ],
+  "legacy_runtime_types": [
+    "HEADING","PARAGRAPH","IMAGE","DIAGRAM","TABLE","QUOTE","CALLOUT","RELATED_CONCEPTS","CITATIONS"
+  ],
+  "text_formats": ["plain","markdown","legacy_rich"]
+}
