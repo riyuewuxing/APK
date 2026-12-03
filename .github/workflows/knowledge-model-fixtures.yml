@@ -1,0 +1,51 @@
+name: Isolated generic physics model regression
+on:
+  push:
+    branches: [validation/knowledge-svg]
+    paths:
+      - 'knowledge-model-fixtures/**'
+      - '.github/workflows/knowledge-model-fixtures.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            knowledge-model-fixtures
+            knowledge-svg-validation
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Execute original model tests and diagnostic cases
+        working-directory: knowledge-model-fixtures
+        run: |
+          python -m unittest -v test_models.py
+          python audit_models.py
+      - name: Install rendering prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk
+          pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Render original model SVGs without hiding diagnostics
+        working-directory: knowledge-svg-validation
+        run: |
+          set +e
+          python render_fixture.py --fixture ../knowledge-model-fixtures/evidence/original_fixtures.json --out ../knowledge-model-fixtures/evidence/render
+          rc=$?
+          set -e
+          echo "ORIGINAL_RENDER_EXIT=$rc"
+          cat ../knowledge-model-fixtures/evidence/render/render_manifest.csv
+          exit "$rc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: generic-model-regression-evidence
+          path: knowledge-model-fixtures/evidence/
+          if-no-files-found: error
+          retention-days: 14
