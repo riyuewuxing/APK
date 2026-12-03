@@ -126,7 +126,7 @@ export function MarketsHub({ defaultView = 'heatmap' }: MarketsHubProps) {
         <div className={styles.topDockRight}>
           <div className={styles.statusMeta}>
             <span className={styles.statusBadge}>
-              {marketMeta.label} · {outerData?.session.label ?? (market === 'cn' ? 'A股全市场' : '同步中')} ·{' '}
+              {marketMeta.label} · {market === 'cn' ? 'A股全市场' : outerLoading ? '同步中' : outerError || !outerData || outerData.status === 'UNAVAILABLE' ? '行情暂不可用' : outerData.stale ? '历史行情 · 非实时' : outerData.session.label} ·{' '}
               {outerData?.currency ?? marketMeta.currency}
             </span>
             {outerData?.as_of_bj && (
