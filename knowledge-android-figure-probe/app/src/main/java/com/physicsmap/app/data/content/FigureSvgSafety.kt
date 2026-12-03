@@ -17,6 +17,10 @@ internal object FigureSvgSafety {
     private val javascriptOrHtmlData = Regex("""(?i)javascript\s*:|data\s*:\s*text/html""")
     private val cssUrl = Regex("""(?i)url\(\s*(['\"]?)(.*?)\1\s*\)""")
     private val forbiddenMarkup = Regex("""(?i)<!\s*(?:DOCTYPE|ENTITY)|@import""")
+    // Android DOM may silently accept undefined named entities, unlike desktop JAXP.
+    // Only predefined XML entities and valid numeric XML 1.0 code points are accepted.
+    private val entityReference = Regex("""&(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9A-Fa-f]+);""")
+
     private val staticElements = setOf(
         "svg", "g", "defs", "marker", "clipPath", "linearGradient", "radialGradient", "stop",
         "path", "line", "rect", "circle", "ellipse", "polyline", "polygon", "text", "tspan",
@@ -30,6 +34,8 @@ internal object FigureSvgSafety {
         if (!source.startsWith("<svg") || !source.endsWith("</svg>")) return "SVG root delimiters are missing"
         if (!viewBoxAttribute.containsMatchIn(source)) return "viewBox is missing"
         if (forbiddenMarkup.containsMatchIn(source)) return "document declarations or CSS imports are forbidden"
+        if (source.contains("<?")) return "XML processing instructions are forbidden"
+        if (!validEntityReferences(source)) return "invalid XML entity reference"
         if (javascriptOrHtmlData.containsMatchIn(source)) return "executable URL scheme is forbidden"
         if (Regex("""(?i)<\s*(?:script|foreignObject)\b|\bon[a-z]+\s*=""").containsMatchIn(source)) {
             return "active SVG markup or inline event handler is forbidden"
@@ -105,6 +111,27 @@ internal object FigureSvgSafety {
             }
         }
         return null
+    }
+
+    private fun validEntityReferences(source: String): Boolean {
+        var offset = source.indexOf('&')
+        while (offset >= 0) {
+            val match = entityReference.find(source, offset) ?: return false
+            if (match.range.first != offset) return false
+            val raw = match.value
+            if (raw.startsWith("&#")) {
+                val number = if (raw.startsWith("&#x")) {
+                    raw.substring(3, raw.length - 1).toIntOrNull(16)
+                } else {
+                    raw.substring(2, raw.length - 1).toIntOrNull()
+                } ?: return false
+                if (!(number == 0x9 || number == 0xA || number == 0xD ||
+                        number in 0x20..0xD7FF || number in 0xE000..0xFFFD ||
+                        number in 0x10000..0x10FFFF)) return false
+            }
+            offset = source.indexOf('&', match.range.last + 1)
+        }
+        return true
     }
 
     private fun DocumentBuilderFactory.optionalFeature(name: String, value: Boolean) {

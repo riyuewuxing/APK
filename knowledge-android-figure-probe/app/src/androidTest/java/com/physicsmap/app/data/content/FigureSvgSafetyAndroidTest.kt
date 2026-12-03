@@ -16,6 +16,7 @@ class FigureSvgSafetyAndroidTest {
             svg("<path d=\"M0 0L20 10\" stroke=\"currentColor\"/>"),
             svg("<defs><marker id=\"m\"><path d=\"M0 0L1 1\"/></marker></defs><line marker-end=\"url(#m)\"/>"),
             svg("<text>角度 &lt; 90° &amp; x</text>"),
+            svg("<text>&#65; &#x1F600; &apos; &quot; &gt;</text>"),
             "<svg viewBox=\"0 0 20 10\"><path/></svg>"
         ).forEach { assertNull(it, FigureSvgSafety.rejectionReason(it)) }
     }
@@ -24,6 +25,11 @@ class FigureSvgSafetyAndroidTest {
         listOf(
             svg("<!DOCTYPE a [<!ENTITY e SYSTEM 'file:///etc/passwd'>]><text>&e;</text>"),
             svg("<text>&undefined;</text>"),
+            svg("<text>&#0;</text>"),
+            svg("<text>&#xD800;</text>"),
+            svg("<text>&#x110000;</text>"),
+            svg("<text>bad & raw</text>"),
+            svg("<?probe external?>"),
             svg("<script>alert(1)</script>"),
             svg("<path onload=\"alert(1)\"/>"),
             svg("<foreignObject><div/></foreignObject>"),
@@ -36,6 +42,9 @@ class FigureSvgSafetyAndroidTest {
             svg("<xi:include xmlns:xi=\"http://www.w3.org/2001/XInclude\" href=\"file:///etc/passwd\"/>"),
             svg("<path>"),
             "<svg><path/></svg>"
-        ).forEach { assertNotNull(it, FigureSvgSafety.rejectionReason(it)) }
+        ).let { cases ->
+            val accepted = cases.filter { FigureSvgSafety.rejectionReason(it) == null }
+            org.junit.Assert.assertTrue("Unsafe accepted: ${accepted.joinToString()}", accepted.isEmpty())
+        }
     }
 }
