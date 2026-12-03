@@ -391,7 +391,7 @@ async function fetchBackendMarketItems<T>(
       const { data } = await fetchBackendMarketRaw<{ items?: T }>(url);
       if (Array.isArray(data?.items)) return data.items;
       throw new Error(`本地行情代理响应缺少 items：${url}`);
-    });
+    }, url);
   }
   const { data, allowFallback } = await fetchBackendMarketRaw<{ items?: T }>(url);
   if (Array.isArray(data?.items)) {
