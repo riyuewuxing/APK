@@ -1,0 +1,101 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createHash } from 'node:crypto';
+const pkg='com.riyuewuxing.touzizhuanjia';
+const adb=(...args)=>execFileSync('adb',args,{encoding:'utf8',timeout:30000}).trim();
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const out='mobile_stock_fixture_evidence';
+fs.mkdirSync(out,{recursive:true});
+const report={fixtureOnly:true,native:false,workstationStarted:false,network:{},passed:false};
+let ws=null;
+let nextId=0;
+const shotHashes=new Set();
+function shot(name,unique=false){const bytes=execFileSync('adb',['exec-out','screencap','-p'],{timeout:15000});const hash=createHash('sha256').update(bytes).digest('hex');if(unique&&shotHashes.has(hash))throw Error('Duplicate screen capture '+name);if(unique)shotHashes.add(hash);fs.writeFileSync(out+'/'+name+'.png',bytes);return hash;}
+async function connect(){
+  adb('shell','am','start','-W','-n',pkg+'/.MainActivity');
+  let target;
+  for(let i=0;i<60;i++){
+    try{
+      const pid=adb('shell','pidof',pkg).split(/\s+/)[0];
+      if(pid&&adb('shell','cat','/proc/net/unix').includes('webview_devtools_remote_'+pid)){
+        adb('forward','tcp:9222','localabstract:webview_devtools_remote_'+pid);
+        target=(await(await fetch('http://127.0.0.1:9222/json/list',{signal:AbortSignal.timeout(5000)})).json()).find(x=>x.type==='page'&&x.webSocketDebuggerUrl);
+        if(target)break;
+      }
+    }catch{}
+    await sleep(1000);
+  }
+  if(!target)throw Error('No application WebView');
+  ws=new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{
+    const t=setTimeout(()=>reject(Error('CDP open timeout')),10000);
+    ws.onopen=()=>{clearTimeout(t);resolve();};ws.onerror=reject;
+  });
+  await wait("Boolean(window.Capacitor?.isNativePlatform?.())",Boolean);
+  await wait("Boolean(document.querySelector('[aria-label=\"移动端主导航\"]'))",Boolean);
+}
+function evaluate(expression){
+  return new Promise((resolve,reject)=>{
+    const id=++nextId;
+    const socket=ws;
+    const t=setTimeout(()=>{socket.removeEventListener('message',handler);reject(Error('CDP timeout'));},15000);
+    function handler(e){
+      const m=JSON.parse(e.data);if(m.id!==id)return;
+      clearTimeout(t);socket.removeEventListener('message',handler);
+      if(m.error||m.result?.exceptionDetails)reject(Error(JSON.stringify(m)));
+      else resolve(m.result?.result?.value);
+    }
+    socket.addEventListener('message',handler);
+    socket.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,awaitPromise:true,returnByValue:true}}));
+  });
+}
+async function wait(expression,check,timeout=75000){
+  const end=Date.now()+timeout;let last;
+  while(Date.now()<end){
+    try{last=await evaluate(expression);if(check(last))return last;}catch(e){last=String(e);}
+    await sleep(500);
+  }
+  throw Error('Assertion timeout: '+JSON.stringify(last));
+}
+async function click(selector){
+  await wait("Boolean(document.querySelector("+JSON.stringify(selector)+"))",Boolean);
+  if(!await evaluate("(()=>{const e=document.querySelector("+JSON.stringify(selector)+");if(!e)return false;e.click();return true;})()"))throw Error('No control '+selector);
+}
+function fixtureEntries(){
+  const symbol='sh600519',retrievedAt=Date.now()-120000;
+  const quote={code:'600519',marketId:'1',name:'合成测试标的',price:100.25,prevClose:99.25,open:99.5,high:101,low:98.5,change:1,changePercent:1.007556675,volume:10000,amount:1000,pe:20,pb:2,turnoverRate:0.4,volumeRatio:1.1,circulatingMarketCap:100,totalMarketCap:200,bid:[],ask:[],time:'20261130150000',source:'fixture',timestamp:Date.UTC(2026,10,30,7)};
+  const timeline={code:symbol,date:'2026-11-30',preClose:99.25,data:Array.from({length:30},(_,i)=>({time:'09:'+String(30+i).padStart(2,'0'),price:99.5+i*.03,avgPrice:99.5+i*.015,volume:100,amount:9950+i*3}))};
+  const bars=Array.from({length:60},(_,i)=>{const date=new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10),open=95+i*.07;return {code:'600519',date,open,high:open+.6,low:open-.2,close:open+.3,volume:10000+i,amount:1000000,amplitude:0.8,changePercent:0.1,change:0.1,turnoverRate:0.2};});
+  const entries=[['quote','v1',quote],['timeline','v1',timeline],['history','daily:qfq',bars]].map(([kind,variant,data])=>['mobile-stock-display-v1:'+symbol+':'+kind+':'+variant,{version:1,symbol,kind,variant,retrievedAt,data}]);
+  return {symbol,retrievedAt,entries};
+}
+const stateExpr="(()=>{const e=document.querySelector('[data-testid=stock-display-receipts]');return {quote:e?.dataset.quoteSource,timeline:e?.dataset.timelineSource,history:e?.dataset.historySource,text:e?.innerText,body:document.body.innerText.includes('合成测试标的'),canvases:[...document.querySelectorAll('canvas')].filter(c=>{if(c.width<50||c.height<50)return false;const ctx=c.getContext('2d');if(!ctx)return false;const d=ctx.getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=Math.max(4,Math.floor(d.length/5000/4)*4))if(d[i])return true;return false;}).length};})()";
+try{
+  adb('shell','cmd','connectivity','airplane-mode','enable');
+  adb('shell','svc','wifi','disable');adb('shell','svc','data','disable');
+  await connect();report.native=true;
+  report.network.offline=await wait("navigator.onLine",x=>x===false,30000);
+  const fixture=fixtureEntries();
+  report.seeded={symbol:fixture.symbol,retrievedAt:fixture.retrievedAt,count:fixture.entries.length};
+  await evaluate("(()=>{const items="+JSON.stringify(fixture.entries)+";for(const [k,v] of items)localStorage.setItem(k,JSON.stringify(v));localStorage.setItem('fixture-private-research-sentinel','keep');return true})()");
+  ws.close();ws=null;adb('shell','am','force-stop',pkg);
+  await connect();
+  await wait("navigator.onLine",x=>x===false,30000);
+  await evaluate("location.assign('/s/sh600519')");
+  report.restored=await wait(stateExpr,x=>x?.quote==='snapshot'&&x.timeline==='snapshot'&&x.history==='snapshot'&&x.body&&x.canvases>=2&&x.text.includes('非实时'),90000);
+  await sleep(800);report.screenshotSha256=shot('stock-offline-fixture');
+  const kept=await evaluate("(()=>{const keys="+JSON.stringify(fixture.entries.map(([k])=>k))+";return keys.map(k=>JSON.parse(localStorage.getItem(k)).retrievedAt)})()");
+  if(kept.some(t=>t!==fixture.retrievedAt))throw Error('Snapshot timestamp changed');
+  report.originalTimestampsPreserved=true;
+  await evaluate("location.assign('/settings?tab=mobile')");
+  report.cacheBefore=await wait("document.querySelector('[data-testid=public-market-cache-settings]')?.innerText||''",t=>t.includes('个股报价及图表快照 3 项'));
+  await evaluate("document.querySelector('[data-testid=public-market-cache-settings]').scrollIntoView({block:'center'})");await sleep(500);shot('stock-cache-settings');
+  await evaluate("(()=>{const card=document.querySelector('[data-testid=public-market-cache-settings]');const b=[...card.querySelectorAll('button')].find(e=>e.innerText.includes('清空公共行情快照'));if(!b)throw Error('clear unavailable');b.click();return true;})()");
+  report.cacheAfter=await wait("document.querySelector('[data-testid=public-market-cache-settings]')?.innerText||''",t=>t.includes('个股报价及图表快照 0 项'));
+  report.researchSentinel=await evaluate("localStorage.getItem('fixture-private-research-sentinel')");
+  if(report.researchSentinel!=='keep')throw Error('Research sentinel erased');
+  const empty=await evaluate("Object.keys(localStorage).filter(k=>k.startsWith('mobile-stock-display-v1:')).length");
+  if(empty!==0)throw Error('Stock display cache not cleared');
+  report.passed=true;
+}catch(e){report.error=String(e?.stack??e);throw e}
+finally{try{shot('final')}catch{};fs.writeFileSync(out+'/result.json',JSON.stringify(report,null,2));console.log('NATIVE_STOCK_FIXTURE_REPORT',JSON.stringify(report));ws?.close();}
