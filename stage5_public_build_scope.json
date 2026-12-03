@@ -2,13 +2,18 @@
   "schema": "stage5_reviewed_public_projection_v1",
   "private_source_commit": "a4c88c4f37a5ddd1122f07c60fe843cc485ac153",
   "public_base_commit": "cbfe83070dd875d536a4f1cc085f50c67894040a",
-  "scope": "Mixed-source reviewed public read-only frontend projection: pairing cache isolation, evidence freshness, and explicit unreviewed comparison gaps. Mock comparison rows are synthetic; no private account or backend records, credentials or full private parity. Adds native OTA activation receipts/readiness, public UI integration and synthetic emulator assertion; no private backend parity. Four-dimensional comparison display contract and synthetic positive/negative UI tests only; no private comparison admission or account payload projected. Withdraws expired comparison summary along with matrix; synthetic freshness regression. Mobile same-scope single-flight health resolver, bounded timeout and synthetic pairing contention regressions; existing emulator assertions unchanged.; asset-specific metrics header distinguishes observations and conditional calculations. R08: bounded descriptive reference group UI projection; synthetic desktop/mobile browser test, no live account or AI data. R08 read-only cockpit and generic deferred research UI gate, synthetic tests only; no private AI implementation or account records. R08: pairing-bound display and explicit completed-read browser assertions. R09: reviewed pairing namespace and API transport hardening, synthetic tests; exact action commits and least privileges. R10: existing public transport projection includes late-authorization response regression, synthetic only. R12: generic buffered HTTP deadline through response body, cancellation and reset; synthetic tests only. R12: shared authorization generation, public observation panel, independent partial coverage and retained prediction display; public synthetic fixtures only. R13: independent observation-version binding and explicit route, same-response sandboxed report, synthetic fixtures only. R14: public browser observation-card chrome clearance and both horizontal table ends verified; no business source changes or private parity. Mobile-only reviewed public changes: cache persistence, pairing rechecks, synthetic UI checks. The historical private_source_commit remains a mixed-projection provenance anchor, not current private parity. This review does not authorize signing, release, or research admission. December 4 mobile regression: existing 44-path gate unchanged; supplemental mobile projection reviewed at pinned public commit in mobile_projection_manifest.json. Native synthetic pairing and cache fixture completed successfully. No claim of full private parity or permission to release.",
+  "scope": "Mixed-source reviewed public read-only frontend projection: pairing cache isolation, evidence freshness, and explicit unreviewed comparison gaps. Mock comparison rows are synthetic; no private account or backend records, credentials or full private parity. Adds native OTA activation receipts/readiness, public UI integration and synthetic emulator assertion; no private backend parity. Four-dimensional comparison display contract and synthetic positive/negative UI tests only; no private comparison admission or account payload projected. Withdraws expired comparison summary along with matrix; synthetic freshness regression. Mobile same-scope single-flight health resolver, bounded timeout and synthetic pairing contention regressions; existing emulator assertions unchanged.; asset-specific metrics header distinguishes observations and conditional calculations. R08: bounded descriptive reference group UI projection; synthetic desktop/mobile browser test, no live account or AI data. R08 read-only cockpit and generic deferred research UI gate, synthetic tests only; no private AI implementation or account records. R08: pairing-bound display and explicit completed-read browser assertions. R09: reviewed pairing namespace and API transport hardening, synthetic tests; exact action commits and least privileges. R10: existing public transport projection includes late-authorization response regression, synthetic only. R12: generic buffered HTTP deadline through response body, cancellation and reset; synthetic tests only. R12: shared authorization generation, public observation panel, independent partial coverage and retained prediction display; public synthetic fixtures only. R13: independent observation-version binding and explicit route, same-response sandboxed report, synthetic fixtures only. R14: public browser observation-card chrome clearance and both horizontal table ends verified; no business source changes or private parity. Mobile-only reviewed public changes: cache persistence, pairing rechecks, synthetic UI checks. The historical private_source_commit remains a mixed-projection provenance anchor, not current private parity. This review does not authorize signing, release, or research admission. December 4 mobile regression: existing 44-path gate unchanged; supplemental mobile projection reviewed at pinned public commit in mobile_projection_manifest.json. Native synthetic pairing and cache fixture completed successfully. No claim of full private parity or permission to release. December 4 bounded UI harness review: all 44 gate paths retained, two public-only harness hashes updated after exact delta review; no production source delta. Synthetic full route UI passed and native live CN aggregate-only report passed on identical production source. No release or full private parity authorization.",
   "files": [
     {
       "path": ".github/workflows/build-apk.yml",
-      "public_blob_sha": "5d2ed69b138e4f392a5ac8a55b8273bce906e7c1",
+      "public_blob_sha": "c897e20b2565ca2657d6334575bb88c8e1dcc5a6",
       "source_commit": null,
-      "projection_kind": "PUBLIC_ONLY"
+      "projection_kind": "REVIEWED_PUBLIC_UI_HARNESS_ONLY",
+      "prior_public_blob_sha": "5d2ed69b138e4f392a5ac8a55b8273bce906e7c1",
+      "prior_source_commit": null,
+      "prior_projection_kind": "PUBLIC_ONLY",
+      "reviewed_public_commit": "59e49d611a19e892c34d9baacbcf5fefcc5974d1",
+      "review_note": "Reviewed formal UI split into three independent two-minute steps, each script TERM at 100s/KILL after 5s, health check and mock cleanup. Existing signing, artifact, privacy and release admission conditions unchanged."
     },
     {
       "path": ".github/workflows/public-frontend-regression.yml",
@@ -30,14 +35,14 @@
     },
     {
       "path": "e2e/verify_playwright_mobile.mjs",
-      "public_blob_sha": "d858b7db03c0c31fd3f982d579e2e35c416b18f9",
+      "public_blob_sha": "8685d226702593c6959542effadd057aaaeafff4",
       "source_commit": null,
-      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
-      "prior_public_blob_sha": "165f69284bab765a1e2f1e633684903fe3f4e909",
+      "projection_kind": "REVIEWED_PUBLIC_UI_HARNESS_ONLY",
+      "prior_public_blob_sha": "d858b7db03c0c31fd3f982d579e2e35c416b18f9",
       "prior_source_commit": null,
-      "prior_projection_kind": "PUBLIC_ONLY_SYNTHETIC_TEST",
-      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
-      "review_note": "Synthetic font and offline bundle UI assertions only; no real account inputs."
+      "prior_projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "reviewed_public_commit": "f4a56f01d7168e5d745e612bed86590c646b8d25",
+      "review_note": "Reviewed synthetic Korea overview/quote/Yahoo chart and Sina board fixtures for native routing; retained existing UI assertions, added identity, chart and zero workstation requests, failure screenshots and browser cleanup. No production code or live inputs."
     },
     {
       "path": "e2e/verify_r08_cockpit.mjs",
@@ -328,6 +333,30 @@
     "supplemental_manifest": "mobile_projection_manifest.json",
     "public_regression_run": 47161534824,
     "native_fixture_run": 47161534819,
+    "full_private_parity": false,
+    "release_authorized": false,
+    "registered_provider_added": false
+  },
+  "mobile_ui_harness_review": {
+    "reviewed_public_commit": "59e49d611a19e892c34d9baacbcf5fefcc5974d1",
+    "base_public_commit": "1fe9d3cc529c99f7bc09cf35da816e025bfcde28",
+    "prior_manifest_blob": "aec316bf189469ebbe76e3434457bddb3aab4d43",
+    "changed_existing_gate_paths": [
+      ".github/workflows/build-apk.yml",
+      "e2e/verify_playwright_mobile.mjs"
+    ],
+    "prior_blobs": {
+      ".github/workflows/build-apk.yml": "5d2ed69b138e4f392a5ac8a55b8273bce906e7c1",
+      "e2e/verify_playwright_mobile.mjs": "d858b7db03c0c31fd3f982d579e2e35c416b18f9"
+    },
+    "ui_candidate_run": 47167372414,
+    "ui_candidate_commit": "f4a56f01d7168e5d745e612bed86590c646b8d25",
+    "ui_candidate_artifact": 15757162226,
+    "ui_candidate_artifact_sha256": "4d3f2b8313ad23b9d1c0978a90b7091e6f7b6573048cc34960dc84f0a8db3f65",
+    "native_live_run": 47167593702,
+    "native_live_candidate_commit": "faf1bb944d5af5f761496b139f66fdf6cfe74c45",
+    "native_live_artifact": 15755649275,
+    "production_code_changed": false,
     "full_private_parity": false,
     "release_authorized": false,
     "registered_provider_added": false
