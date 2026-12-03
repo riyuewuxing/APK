@@ -193,6 +193,247 @@ def fig_avg_acceleration():
     footer(c,"左图 vₓ=(1 m/s³)t²；矢量加速度包含方向变化。")
     return c.finish()
 
+
+# Analytic production batch P02: generic models, no private concept IDs.
+def polygon(c,p,points,color):
+    coordinates=" ".join(f"{x:.3f},{y:.3f}" for x,y in (p.xy(a,b) for a,b in points))
+    c.items.append(f'<polygon points="{coordinates}" fill="{color}" fill-opacity="0.18"/>')
+
+def signed_impulse(t):
+    if 0<=t<=1:return 2*t
+    if 1<t<=2:return 4-2*t
+    if 2<t<=3:return 2-t
+    if 3<t<=4:return t-4
+    return 0.0
+
+def angular_energy(omega):return omega**2  # I_z=2 kg m²
+def velocity_boost(beta,b=.6):return (beta-b)/(1-b*beta)
+def shm_components(t):return math.cos(t),-math.sin(t),-math.cos(t)
+def shm_energy(t):return math.sin(t)**2,math.cos(t)**2
+
+def damped_response(t,z):
+    if z<0:raise ValueError("damping must be nonnegative")
+    if z==1:return (1+t)*math.exp(-t)
+    if z<1:
+        d=math.sqrt(1-z*z)
+        return math.exp(-z*t)*(math.cos(d*t)+z/d*math.sin(d*t))
+    d=math.sqrt(z*z-1)
+    r1=-1/(z+d);r2=-z-d
+    return (-r2*math.exp(r1*t)+r1*math.exp(r2*t))/(r1-r2)
+
+def example_potential(x):return .5*x*x+.25*x**3+.1*x**4
+def smooth_accel(t):
+    if t<=1:return 0.
+    if t>=2:return 2.
+    return 1-math.cos(math.pi*(t-1))
+def smooth_jerk(t):
+    return math.pi*math.sin(math.pi*(t-1)) if 1<t<2 else 0.
+def decel_v(t):return 4-t
+def decel_x(t):return 2+4*t-.5*t*t
+def spatial_accel(x):return -x
+def spatial_v2(x):return 4-x*x
+def friction_example(f):
+    return f if 0<=f<=1 else .7
+
+def fig_impulse():
+    c=Canvas("角冲量：力矩的有向时间积分")
+    p=Plot(0,4.4,-1.4,2.5,88,552,95,270)
+    polygon(c,p,[(0,0),(1,2),(2,0)],A)
+    polygon(c,p,[(2,0),(3,-1),(4,0)],B)
+    axes(c,p,[(i,str(i)) for i in range(5)],[(-1,'−1'),(0,'0'),(1,'1'),(2,'2')],"t / s","τ_z / (N·m)",True)
+    c.path([p.xy(0,0),p.xy(1,2),p.xy(2,0)],A,2.8)
+    c.path([p.xy(2,0),p.xy(3,-1),p.xy(4,0)],B,2.8)
+    legend(c,100,61,A,"正角冲量 +2")
+    legend(c,350,61,B,"负角冲量 −1")
+    c.text(520,120,"同一固定轴",14,'end')
+    footer(c,"ΔL_z = ∫τ_z dt = 1 N·m·s；力矩不是角动量。")
+    return c.finish()
+
+def fig_rot_work():
+    c=Canvas("转动功与转动动能")
+    p=Plot(0,3.25,-1.5,2.5,70,288,100,270)
+    q=Plot(0,2.1,0,4.6,380,580,100,270)
+    polygon(c,p,[(0,0),(0,2),(2,2),(2,0)],A)
+    polygon(c,p,[(2,0),(2,-1),(3,-1),(3,0)],B)
+    axes(c,p,[(i,str(i)) for i in range(4)],[(-1,'−1'),(0,'0'),(1,'1'),(2,'2')],"θ / rad","τ_z / (N·m)",True)
+    axes(c,q,[(0,'0'),(1,'1'),(2,'2')],[(0,'0'),(1,'1'),(2,'2'),(3,'3'),(4,'4')],"ω / (rad/s)","K / J")
+    c.line(p.xy(0,2),p.xy(2,2),A,3)
+    c.line(p.xy(2,-1),p.xy(3,-1),B,3)
+    c.line(p.xy(2,2),p.xy(2,-1),width=1,dash=True)
+    c.text(177,61,"净功：4−1=3 J",15,'middle')
+    c.text(480,61,"I_z = 2 kg·m²",15,'middle')
+    q.curve(c,lambda x:(x,angular_energy(x)),0,2.1,A)
+    pt=q.xy(math.sqrt(3),3)
+    c.line(q.xy(0,3),pt,width=1,dash=True)
+    c.line(q.xy(math.sqrt(3),0),pt,width=1,dash=True)
+    c.circle(pt,3,A,1,True)
+    footer(c,"固定惯性轴、I_z 恒定；由静止出发，末态 K = 3 J。")
+    return c.finish()
+
+def fig_velocity_boost():
+    c=Canvas("共线速度的洛伦兹变换")
+    p=Plot(-1,1,-1.75,1.25,86,554,95,270)
+    axes(c,p,[(-1,'−1'),(-.5,'−0.5'),(0,'0'),(.5,'0.5'),(1,'1')],[(-1,'−1'),(0,'0'),(1,'1')],"β = u/c","β′ = u′/c",True)
+    p.curve(c,lambda x:(x,velocity_boost(x)),-1,1,A)
+    p.curve(c,lambda x:(x,x-.6),-1,1,B)
+    for v in (-1,1):c.circle(p.xy(v,v),3,A,1,True)
+    legend(c,85,61,A,"相对论：(β−0.6)/(1−0.6β)")
+    legend(c,393,61,B,"经典：β−0.6")
+    c.text(151,111,"光速端点不变",14)
+    footer(c,"参考系速度 v=0.6c；只有两速度均远小于 c 才用经典近似。")
+    return c.finish()
+
+def fig_friction_threshold():
+    c=Canvas("静摩擦自适应与滑动阈值")
+    p=Plot(0,1.8,0,1.25,70,320,100,270)
+    axes(c,p,[(0,'0'),(.5,'0.5'),(1,'1'),(1.5,'1.5')],[(0,'0'),(.7,'0.7'),(1,'1')],"F / (μ_s N)","f / (μ_s N)")
+    c.line(p.xy(0,0),p.xy(1,1),A,3)
+    c.circle(p.xy(1,1),3,A,1,True)
+    c.line(p.xy(1,.7),p.xy(1.8,.7),B,3)
+    c.circle(p.xy(1,.7),3,B,1)
+    c.line(p.xy(1,0),p.xy(1,1),width=1,dash=True)
+    c.text(195,61,"水平箱体：逐渐增大推力",15,'middle')
+    c.text(142,196,"静摩擦",14,'middle')
+    c.text(271,150,"滑动",14,'middle')
+    c.text(488,61,"加速传送带",15,'middle')
+    c.rect(382,235,216,22)
+    c.line((395,246),(565,246),B,2.5,True)
+    c.rect(453,179,73,56,A)
+    c.line((489,171),(565,171),A,3,True)
+    c.text(531,159,"a",15)
+    c.line((488,206),(570,206),INK,2.5,True)
+    c.text(542,222,"f_s",15)
+    c.text(489,285,"不相对滑动，静摩擦向右",14,'middle')
+    footer(c,"例取 μ_k=0.7μ_s；滑动阈值和下降幅度并非普适常数。")
+    return c.finish()
+
+def phase_ticks():
+    return [(0,'0'),(math.pi/2,'π/2'),(math.pi,'π'),(3*math.pi/2,'3π/2'),(2*math.pi,'2π')]
+
+def fig_shm_energy():
+    c=Canvas("简谐振动：周期平均动能与势能")
+    p=Plot(0,2*math.pi,0,1.18,86,554,95,270)
+    axes(c,p,phase_ticks(),[(0,'0'),(.5,'0.5'),(1,'1')],"τ = ωt + φ","能量 / E")
+    p.curve(c,lambda x:(x,shm_energy(x)[0]),0,2*math.pi,A)
+    p.curve(c,lambda x:(x,shm_energy(x)[1]),0,2*math.pi,B)
+    c.line(p.xy(0,1),p.xy(2*math.pi,1),INK,2.2)
+    c.line(p.xy(0,.5),p.xy(2*math.pi,.5),width=1,dash=True)
+    legend(c,74,61,A,"动能 sin²τ")
+    legend(c,253,61,B,"势能 cos²τ")
+    legend(c,440,61,INK,"总能量")
+    footer(c,"无阻尼；完整周期内 ⟨E_k⟩ = ⟨E_p⟩ = E/2。")
+    return c.finish()
+
+def fig_damping():
+    c=Canvas("自由振动：三种阻尼响应")
+    p=Plot(0,10,-.65,1.2,86,554,95,270)
+    axes(c,p,[(0,'0'),(2,'2'),(4,'4'),(6,'6'),(8,'8'),(10,'10')],[(-.5,'−0.5'),(0,'0'),(.5,'0.5'),(1,'1')],"τ = ω₀t","x / A",True)
+    for z,color in ((.2,A),(1,B),(2,G)):
+        p.curve(c,lambda x:(x,damped_response(x,z)),0,10,color,n=240)
+    legend(c,72,61,A,"欠阻尼 ζ=0.2")
+    legend(c,265,61,B,"临界 ζ=1")
+    legend(c,443,61,G,"过阻尼 ζ=2")
+    footer(c,"同一初值 x(0)=A、v(0)=0；临界为最快的非振荡回归。")
+    return c.finish()
+
+def fig_local_potential():
+    c=Canvas("稳定平衡点附近的二次势近似")
+    p=Plot(-2,2,0,6,84,554,95,270)
+    polygon(c,p,[(-.45,0),(-.45,6),(.45,6),(.45,0)],G)
+    axes(c,p,[(-2,'−2'),(-1,'−1'),(0,'0'),(1,'1'),(2,'2')],[(0,'0'),(2,'2'),(4,'4'),(6,'6')],"归一化位移 ξ","归一化势能 U")
+    p.curve(c,lambda x:(x,example_potential(x)),-2,2,A)
+    p.curve(c,lambda x:(x,.5*x*x),-2,2,B)
+    c.circle(p.xy(0,0),3,INK,1,True)
+    legend(c,70,61,A,"示例势：ξ²/2+ξ³/4+ξ⁴/10")
+    legend(c,390,61,B,"二次近似 ξ²/2")
+    c.text(319,124,"局部近似区",14,'middle')
+    footer(c,"极小值 ξ=0，U′=0、U″>0；超出邻域须保留高阶项。")
+    return c.finish()
+
+def fig_mass_response():
+    c=Canvas("惯性质量：合力与加速度的斜率")
+    p=Plot(0,4.2,0,8.6,86,554,95,270)
+    axes(c,p,[(i,str(i)) for i in range(5)],[(0,'0'),(2,'2'),(4,'4'),(6,'6'),(8,'8')],"a / (m/s²)","F_net / N")
+    p.curve(c,lambda x:(x,x),0,4.2,A)
+    p.curve(c,lambda x:(x,2*x),0,4.2,B)
+    c.line(p.xy(0,4),p.xy(4,4),width=1,dash=True)
+    for a,color in ((2,B),(4,A)):
+        c.line(p.xy(a,0),p.xy(a,4),width=1,dash=True)
+        c.circle(p.xy(a,4),3,color,1,True)
+    legend(c,130,61,A,"m=1 kg")
+    legend(c,360,61,B,"m=2 kg")
+    c.text(125,174,"同一合力 4 N",14)
+    footer(c,"恒质量、经典惯性系；同一合力下质量加倍，加速度减半。")
+    return c.finish()
+
+def fig_jerk():
+    c=Canvas("急动度：加速度的时间变化率")
+    p=Plot(0,3,0,2.5,74,283,100,270)
+    q=Plot(0,3,0,3.5,378,587,100,270)
+    ticks=[(i,str(i)) for i in range(4)]
+    axes(c,p,ticks,[(0,'0'),(1,'1'),(2,'2')],"t / s","a / (m/s²)")
+    axes(c,q,ticks,[(0,'0'),(1,'1'),(2,'2'),(3,'3')],"t / s","j / (m/s³)")
+    p.curve(c,lambda x:(x,smooth_accel(x)),0,3,A,n=180)
+    q.curve(c,lambda x:(x,smooth_jerk(x)),0,3,B,n=180)
+    c.line(p.xy(1,0),p.xy(1,2),width=1,dash=True)
+    c.line(p.xy(1,2),p.xy(3,2),width=1,dash=True)
+    c.text(179,61,"平滑加速度过渡",15,'middle')
+    c.text(483,61,"j = da/dt",15,'middle')
+    c.text(173,158,"突变对照",14,'middle')
+    c.text(482,145,"有限峰值",14,'middle')
+    footer(c,"虚线突变处无普通导数；匀加速段 j=0，即使 a≠0。")
+    return c.finish()
+
+def fig_constant_acceleration():
+    c=Canvas("一维匀加速运动：速度积分得位置")
+    p=Plot(0,3,0,4.5,74,283,100,270)
+    q=Plot(0,3,0,11,378,587,100,270)
+    ticks=[(i,str(i)) for i in range(4)]
+    polygon(c,p,[(0,0),(0,4),(3,1),(3,0)],A)
+    axes(c,p,ticks,[(0,'0'),(1,'1'),(2,'2'),(3,'3'),(4,'4')],"t / s","v / (m/s)")
+    axes(c,q,ticks,[(0,'0'),(2,'2'),(4,'4'),(6,'6'),(8,'8'),(10,'10')],"t / s","x / m")
+    p.curve(c,lambda x:(x,decel_v(x)),0,3,A)
+    q.curve(c,lambda x:(x,decel_x(x)),0,3,B)
+    c.text(179,61,"v = 4−t",15,'middle')
+    c.text(483,61,"x = 2+4t−t²/2",15,'middle')
+    c.text(167,226,"面积 7.5 m",14,'middle')
+    c.circle(q.xy(0,2),3,B,1,True);c.circle(q.xy(3,9.5),3,B,1,True)
+    c.text(561,111,"9.5",14,'end')
+    footer(c,"示例采用 SI；a=−1 m/s²、x₀=2 m，位移为速度的有向积分。")
+    return c.finish()
+
+def fig_spatial_accel():
+    c=Canvas("位置依赖加速度：有向积分求速率")
+    p=Plot(0,2,-2.3,.35,74,283,100,270)
+    q=Plot(0,2,0,4.5,378,587,100,270)
+    ticks=[(0,'0'),(1,'1'),(2,'2')]
+    polygon(c,p,[(0,0),(1,-1),(1,0)],A)
+    axes(c,p,ticks,[(-2,'−2'),(-1,'−1'),(0,'0')],"x / m","a / (m/s²)",True)
+    axes(c,q,ticks,[(0,'0'),(1,'1'),(2,'2'),(3,'3'),(4,'4')],"x / m","v² / (m²/s²)")
+    p.curve(c,lambda x:(x,spatial_accel(x)),0,2,A)
+    q.curve(c,lambda x:(x,spatial_v2(x)),0,2,B)
+    c.line(p.xy(1,0),p.xy(1,-1),width=1,dash=True)
+    c.circle(q.xy(1,3),3,B,1,True);c.circle(q.xy(2,0),3,B,1,True)
+    c.text(178,61,"a(x)=−x（SI）",15,'middle')
+    c.text(482,61,"v²=4−x²（SI）",15,'middle')
+    c.text(132,158,"面积 −1/2",14,'middle')
+    c.text(550,221,"转向点",14,'end')
+    footer(c,"a=−(1 s⁻²)x，v₀=2 m/s；v² 不定速度符号，换向须分段。")
+    return c.finish()
+
+def fig_shm_phase():
+    c=Canvas("简谐运动：位移、速度与加速度")
+    p=Plot(0,2*math.pi,-1.2,1.2,86,554,95,270)
+    axes(c,p,phase_ticks(),[(-1,'−1'),(0,'0'),(1,'1')],"τ = ωt + φ","归一化运动量",True)
+    for i,color in enumerate((A,B,G)):
+        p.curve(c,lambda x:(x,shm_components(x)[i]),0,2*math.pi,color)
+    legend(c,55,61,A,"x/A = cosτ")
+    legend(c,236,61,B,"v/(ωA) = −sinτ")
+    legend(c,433,61,G,"a/(ω²A) = −cosτ")
+    footer(c,"转折点 v=0、|a| 最大；平衡点 a=0、|v| 最大。v²=ω²(A²−x²)。")
+    return c.finish()
+
+
 FIGURES={
     "static-sample-91":fig_rotation,
     "static-sample-92":fig_point,
@@ -203,6 +444,18 @@ FIGURES={
     "static-sample-97":fig_love,
     "static-sample-98":fig_avg_velocity,
     "static-sample-99":fig_avg_acceleration,
+    "static-sample-101":fig_impulse,
+    "static-sample-102":fig_rot_work,
+    "static-sample-103":fig_velocity_boost,
+    "static-sample-104":fig_friction_threshold,
+    "static-sample-105":fig_shm_energy,
+    "static-sample-106":fig_damping,
+    "static-sample-107":fig_local_potential,
+    "static-sample-108":fig_mass_response,
+    "static-sample-109":fig_jerk,
+    "static-sample-110":fig_constant_acceleration,
+    "static-sample-111":fig_spatial_accel,
+    "static-sample-112":fig_shm_phase,
 }
 
 def generate(keys):

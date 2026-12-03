@@ -34,7 +34,7 @@ jobs:
             python -m unittest -v test_analytic_family.py
             python - <<'PY'
           import json, hashlib, analytic_family as family
-          for key, payload in family.generate(list(family.FIGURES)).items():
+          for key, payload in family.generate(json.load(open("analytic_family_selection.json",encoding="utf-8"))).items():
               print("PUBLIC_ANALYTIC_SVG "+key+" "+hashlib.sha256(payload["svg"].encode()).hexdigest()+" "+json.dumps(payload,ensure_ascii=False,separators=(",",":")))
           PY
           fi
