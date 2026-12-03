@@ -95,10 +95,11 @@ export function Heatmap() {
   const { theme, preset } = useTheme();
 
   // 使用共享的板块数据（优化：避免重复请求）
-  const { industryList, conceptList, loading: boardLoading } = useBoardData();
+  const { industryList, conceptList, loading: boardLoading, boardStatus } = useBoardData();
 
   const config = settings.heatmapConfig;
   const colorMode = settings.colorMode;
+  const activeBoardStatus = config.dimension === 'industry' || config.dimension === 'concept' ? boardStatus?.[config.dimension] : undefined;
 
   // tooltip 与瓦片同一套涨跌配色，跟随 colorMode 与 preset
   const chartColors = useMemo(
@@ -474,6 +475,14 @@ export function Heatmap() {
 
       {/* 热力图 */}
       <div className={styles.chartCard}>
+        {activeBoardStatus && (activeBoardStatus.receipt || activeBoardStatus.failed) && (
+          <div data-testid="board-market-source" role="status" style={{ padding: '6px 12px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+            {activeBoardStatus.receipt && (
+              <span>{activeBoardStatus.receipt.source === 'mobile' ? '手机联网 · 行情可能延迟' : activeBoardStatus.receipt.source === 'snapshot' ? '离线快照 · 非实时' : '电脑转发 · 行情可能延迟'} · 获取时间 {new Date(activeBoardStatus.receipt.retrievedAt).toLocaleString()}</span>
+            )}
+            {activeBoardStatus.failed && <span> · 本次刷新失败，可能显示旧数据</span>}
+          </div>
+        )}
         <div className={styles.chartWrapper}>
           {treemapData.length > 0 ? (
             <LazyEChart
