@@ -9,6 +9,7 @@ import { Building2, Lightbulb, Search } from 'lucide-react';
 import { Card, Tabs, Loading, Empty, triggerClickRipple } from '@/components/common';
 import { useBoardData } from '@/contexts';
 import { buildBoardRoute } from '@/services/sdk';
+import { BoardReadStatus } from '@/pages/Boards/BoardReadStatus';
 import {
   formatAmount,
   formatPercent,
@@ -34,7 +35,7 @@ export function Boards() {
   const navigate = useNavigate();
 
   // 使用共享的板块数据（优化：避免重复请求）
-  const { industryList, conceptList, loading } = useBoardData();
+  const { industryList, conceptList, loading, boardStatus } = useBoardData();
 
   // 本地 UI 状态
   const [boardType, setBoardType] = useState<'industry' | 'concept'>('industry');
@@ -86,6 +87,7 @@ export function Boards() {
 
       {/* 板块列表 */}
       <Card padding="none">
+        <BoardReadStatus kind={boardType} status={boardStatus?.[boardType]} />
         {filteredData.length === 0 ? (
           <Empty title="未找到匹配的板块" />
         ) : (
