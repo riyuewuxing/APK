@@ -2,7 +2,7 @@ name: Independent mobile market acceptance
 on:
   push:
     branches: [sol/mobile-independent-market-20261203]
-    paths: ['.github/workflows/mobile-market-acceptance.yml','src/services/**','src/contexts/BoardDataContext.tsx','src/pages/Heatmap/Heatmap.tsx','src/pages/MarketsHub/**']
+    paths: ['.github/workflows/mobile-market-acceptance.yml','src/services/**','src/contexts/BoardDataContext.tsx','src/pages/Heatmap/Heatmap.tsx','src/pages/MarketsHub/**','src/pages/Settings/MobileSyncCard.tsx','src/pages/StockDetail/**']
   workflow_dispatch:
 permissions:
   contents: read
