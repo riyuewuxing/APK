@@ -441,7 +441,7 @@ export function BoardDetail() {
         </div>
       </motion.header>
       {nativeBoardDisplay && <div role="status" data-testid="board-detail-source" style={{fontSize:12,lineHeight:1.6,marginBottom:8}}>
-        {boardInfo ? (boardStatus?.[boardType]?.receipt?.source === 'snapshot' || boardStatus?.[boardType]?.failed ? '板块：历史快照 · 非实时' : '板块：最近读取 · 时效以数据源为准') : '板块：电脑摘要或未核验来源'}
+        {boardInfo ? (boardStatus?.[boardType]?.receipt?.source === 'snapshot' || boardStatus?.[boardType]?.failed ? '板块：历史快照 · 非实时' : boardStatus?.[boardType]?.receipt ? '板块：最近读取 · 时效以数据源为准' : '板块：来源及读取时间未核验') : '板块：电脑摘要或未核验来源'}
         {boardInfo && boardStatus?.[boardType]?.receipt && ' · 读取时间 '+new Date(boardStatus[boardType]!.receipt!.retrievedAt).toLocaleString('zh-CN')}
       </div>}
 
@@ -461,7 +461,7 @@ export function BoardDetail() {
           {klineSourceLabel && (
             <div className={styles.cardSourceTag}>{klineSourceLabel}</div>
           )}
-          <div className={styles.chartContainer}>
+          <div className={styles.chartContainer} style={nativeBoardDisplay && !klineData.length ? {height:"auto",minHeight:0} : undefined}>
             {klineData.length > 0 ? (
               <LazyEChart
                 option={klineChartOption}
@@ -469,7 +469,7 @@ export function BoardDetail() {
                 notMerge
               />
             ) : (
-              <Empty title="暂无K线数据" />
+              <Empty title={nativeBoardDisplay ? "暂无可用板块 K 线" : "暂无K线数据"} />
             )}
           </div>
         </Card>
