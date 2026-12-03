@@ -43,7 +43,7 @@ jobs:
           const {StockSDK}=sdkMod;
           if(StockSDK){
             const sdk=new StockSDK({timeout:8000,retry:{maxRetries:0,baseDelay:100,maxDelay:100,backoffMultiplier:1}});
-            for(const [name,fn] of [['cn_daily',()=>sdk.kline.cn('600519',{period:'daily',adjust:'qfq'})],['cn_minute',()=>sdk.kline.cnMinute('600519',{period:'5'})],['cn_timeline',()=>sdk.quotes.timeline('600519')]]){
+            for(const [name,fn] of [['cn_daily',()=>sdk.kline.cn('600519',{period:'daily',adjust:'qfq'})],['cn_minute',()=>sdk.kline.cnMinute('600519',{period:'5'})],['cn_timeline_sh',()=>sdk.quotes.timeline('sh600519')],['cn_timeline_suffix',()=>sdk.quotes.timeline('600519.SH')],['cn_daily_prefixed',()=>sdk.kline.cn('sh600519',{period:'daily',adjust:'qfq',startDate:'20260101'})],['cn_quotes_prefixed',()=>sdk.quotes.cn(['sh600519'])],['cn_search',()=>sdk.search('贵州茅台')]]){
               try{const x=await fn();console.log('SDK',JSON.stringify({name,count:Array.isArray(x)?x.length:x?.data?.length,first:Array.isArray(x)?x[0]:x?.data?.[0]}));}catch(e){console.log('SDK',JSON.stringify({name,error:String(e)}))}
             }
           }
