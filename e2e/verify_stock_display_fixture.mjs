@@ -160,6 +160,7 @@ try{
   const researchKeys=['/api/research/FIXTURE_ID?asset_type=stock','/api/research/FIXTURE_ID?asset_type=fund'];
   const port=18502;
   let acceptedRequests=0;
+  const bundleTime=Date.now()-3000;
   const server=createServer((req,res)=>{
     const path=new URL(req.url,'http://127.0.0.1').pathname;
     const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, Content-Type','Connection':'close'};
@@ -169,9 +170,10 @@ try{
     if(path==='/api/mobile/offline-bundle'){
       if(req.headers.authorization!=='Bearer '+mockToken){reply(401,{detail:'synthetic authorization required'});return;}
       acceptedRequests++;
-      reply(200,{bundle_version:1,generated_at:new Date(Date.now()-3000).toISOString(),backend_commit:null,
+      const replay=acceptedRequests>1;
+      reply(200,{bundle_version:1,generated_at:new Date(bundleTime-(replay?60000:0)).toISOString(),backend_commit:null,
         entry_count:2,skipped_count:0,research_only:true,execution_allowed:false,
-        entries:Object.fromEntries(researchKeys.map((k,i)=>[k,{synthetic:true,kind:i===0?'stock':'fund'}]))});
+        entries:Object.fromEntries(researchKeys.map((k,i)=>[k,{synthetic:true,kind:i===0?'stock':'fund',revision:replay?'older':'newer'}]))});
       return;
     }
     reply(404,{detail:'not part of this synthetic test'});
@@ -185,13 +187,18 @@ try{
     await evaluate("localStorage.setItem('tz.mobile.connection.v1',"+JSON.stringify(JSON.stringify(config))+");true");
     await evaluate("location.reload();true").catch(()=>{});
     await wait("Boolean(document.querySelector('[data-testid=offline-sync-settings]'))",Boolean,30000);
-    const rowsExpr="(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('tz_offline_snapshots_v2',1);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});try{const rows=await new Promise((ok,no)=>{const r=db.transaction('snapshots','readonly').objectStore('snapshots').getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});return rows.filter(r=>"+JSON.stringify(researchKeys)+".includes(r.key)).map(r=>({key:r.key,scope:r.scope,kind:r.payload?.kind,synthetic:r.payload?.synthetic===true}))}finally{db.close()}})()";
+    const rowsExpr="(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('tz_offline_snapshots_v2',1);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});try{const rows=await new Promise((ok,no)=>{const r=db.transaction('snapshots','readonly').objectStore('snapshots').getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});return rows.filter(r=>"+JSON.stringify(researchKeys)+".includes(r.key)).map(r=>({key:r.key,scope:r.scope,kind:r.payload?.kind,synthetic:r.payload?.synthetic===true,fetchedAt:r.fetched_at,revision:r.payload?.revision}))}finally{db.close()}})()";
     const statsExpr="document.querySelector('[data-testid=offline-sync-stats]')?.innerText||''";
     await evaluate("(()=>{const c=document.querySelector('[data-testid=offline-sync-settings]');const b=[...c.querySelectorAll('button')].find(e=>e.innerText.trim()==='同步研究成果');if(!b)throw Error('sync control missing');b.click();return true})()");
     const saved=await wait(rowsExpr,x=>x?.length===2&&x.every(r=>r.synthetic&&r.scope===config.cacheScope),90000);
     if(acceptedRequests!==1)throw Error('Expected exactly one authorized bundle request');
     await wait(statsExpr,x=>x.includes('已持久化 2 项')&&!x.includes('最近全量同步 无'),15000);
     shot('research-sync-native');
+    // Replay an older bundle through the real sync control, checking disk, not just memory.
+    await evaluate("(()=>{const c=document.querySelector('[data-testid=offline-sync-settings]');const b=[...c.querySelectorAll('button')].find(e=>e.innerText.trim()==='同步研究成果');if(!b||b.disabled)throw Error('sync control not ready');b.click();return true})()");
+    const staleRejected=await wait("(()=>{const c=document.querySelector('[data-testid=offline-sync-settings]');const b=[...c.querySelectorAll('button')].find(e=>e.innerText.trim()==='同步研究成果');return Boolean(b&&!b.disabled)})()",x=>acceptedRequests===2&&x,90000);
+    const afterReplay=await evaluate(rowsExpr);
+    if(!staleRejected||JSON.stringify(saved)!==JSON.stringify(afterReplay)||afterReplay.some(r=>r.revision!=='newer'))throw Error('Older research bundle replaced newer disk records');
     // Set typography using actual app controls before killing the process.
     await click('[data-testid=global-font-trigger]');
     await evaluate("(()=>{const c=document.querySelector('[data-testid=global-font-popover]');const b=[...c.querySelectorAll('button')].find(e=>e.innerText.includes('舒适'));if(!b)throw Error('font preset missing');b.click();return true})()");
@@ -205,6 +212,7 @@ try{
     await evaluate("location.assign('/settings?tab=mobile')");
     await wait(statsExpr,x=>x.includes('已持久化 2 项'),30000);
     const restored=await wait(rowsExpr,x=>x?.length===2&&x.every(r=>r.synthetic&&r.scope===config.cacheScope),15000);
+    if(JSON.stringify(restored)!==JSON.stringify(saved))throw Error('Research snapshot identity or timestamp changed after restart');
     const fontAfter=await wait("document.documentElement.style.getPropertyValue('--font-scale')",x=>x==='1.15',10000);
     shot('research-sync-native-restart');
     // Clearing research must not touch an actual public cache fixture.
@@ -213,7 +221,7 @@ try{
     await wait(rowsExpr,x=>x?.length===0,15000);
     await wait(statsExpr,x=>x.includes('已持久化 0 项'),15000);
     if(!await evaluate("Boolean(localStorage.getItem("+JSON.stringify(boardFixtures[0][0])+"))"))throw Error('Research clear erased public board');
-    report.nativeResearch={synthetic:true,authorizedRequests:acceptedRequests,saved,restored,fontAfter,cleared:true,publicBoardPreserved:true};
+    report.nativeResearch={synthetic:true,authorizedRequests:acceptedRequests,saved,staleRejected,afterReplay,restored,fontAfter,cleared:true,publicBoardPreserved:true};
     shot('research-sync-native-cleared');
   }finally{
     try{adb('reverse','--remove','tcp:'+port)}catch{}
