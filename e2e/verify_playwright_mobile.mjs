@@ -77,6 +77,27 @@ function handleExternalQuoteRoute(route) {
   const u = new URL(reqUrl);
   const host = u.hostname.toLowerCase();
 
+  // Synthetic provider-format payloads for the independent mobile market route.
+  // Do not substitute the workstation /api/market/global endpoint.
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': '*' };
+  if (host === 'scanner.tradingview.com' && u.pathname === '/korea/scan') {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const data = Array.from({length: 12}, (_, i) => {
+      const code = i === 0 ? '005930' : String(990000 + i);
+      return {s: 'KRX:' + code, d: [code, i === 0 ? 'Samsung Electronics' : 'Synthetic KR ' + i, 10000 + i, i % 2 ? -1 : 2, 1000, 1e12 - i * 1e9, 'Electronic Technology', 'Semiconductors', '电子科技', '半导体', 'KRX', 'KRW', 1e8, 10, 'South Korea', 'stock', 9800, 200]};
+    });
+    return route.fulfill({status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({data})});
+  }
+  if (host === 'money.finance.sina.com.cn' && u.pathname === '/q/view/newFLJK.php') {
+    const kind = u.searchParams.get('param') === 'class' ? 'class' : 'industry';
+    const prefix = kind === 'class' ? 'gn_' : 'hangye_';
+    const rows = Object.fromEntries(Array.from({length: 12}, (_, i) => {
+      const code = prefix + 'fixture' + i;
+      return [code, [code, '合成板块' + i, 5, 20, 0.2, i % 2 ? -1 : 2, 10000, 100000000 - i * 1000000, 'sh600900', 1, 0.2, 20, '合成个股'].join(',')];
+    }));
+    return route.fulfill({status: 200, headers: cors, contentType: 'text/plain; charset=utf-8', body: 'var S_Finance_bankuai_' + kind + ' = ' + JSON.stringify(rows) + ';'});
+  }
+
   if (host === 'qt.gtimg.cn') {
     return route.fulfill({
       status: 200,
@@ -311,6 +332,8 @@ async function main() {
     headless: true,
     ...(executablePath ? { executablePath } : {}),
   });
+  let diagnosticPage;
+  try {
   const context = await browser.newContext({
     viewport: { width: 412, height: 915 },
     deviceScaleFactor: 2.5,
@@ -369,8 +392,12 @@ async function main() {
   },
   { baseUrl: args.baseUrl, token: initialDeviceToken });
 
+  const marketFixtureAudit = {krScannerPosts: 0, krWorkstationReads: 0, cnBoardReads: 0};
   await context.route('**/*', (route) => {
     const u = new URL(route.request().url());
+    if (u.hostname === 'scanner.tradingview.com' && u.pathname === '/korea/scan' && route.request().method() === 'POST') marketFixtureAudit.krScannerPosts++;
+    if (u.hostname === 'money.finance.sina.com.cn' && u.pathname === '/q/view/newFLJK.php') marketFixtureAudit.cnBoardReads++;
+    if (u.pathname === '/api/market/global/overview' && u.searchParams.get('market') === 'kr') marketFixtureAudit.krWorkstationReads++;
     if (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '::1') {
       return route.continue();
     }
@@ -378,6 +405,7 @@ async function main() {
   });
 
   const page = await context.newPage();
+  diagnosticPage = page;
   const pageErrors = [];
   const consoleErrors = [];
   const expectedHistoryUnavailable = [];
@@ -506,6 +534,10 @@ async function main() {
   await page.locator('[data-testid="markets-selector-kr"]').click();
   await page.locator('[data-testid="markets-view-rankings"]').click();
   await page.getByText('三星电子').first().waitFor({ state: 'visible', timeout: 8000 });
+  if (marketFixtureAudit.krScannerPosts < 2 || marketFixtureAudit.krWorkstationReads !== 0) {
+    throw Error('KR independent route fixture failed: ' + JSON.stringify(marketFixtureAudit));
+  }
+  console.log('SYNTHETIC_INDEPENDENT_MARKET_ROUTE', JSON.stringify(marketFixtureAudit));
   await visit('/markets', '06_markets_kr.png');
   await page.locator('[data-testid="markets-selector-cn"]').click();
 
@@ -755,14 +787,24 @@ async function main() {
     fontScaleCheck,
     offlineSyncCheck,
     screenshots,
+    marketFixtureAudit,
   };
 
   fs.writeFileSync(path.join(outDir, 'ui_report.json'), JSON.stringify(report, null, 2), 'utf-8');
   console.log(JSON.stringify(report, null, 2));
 
-  await browser.close();
   if (!report.passed) {
     process.exitCode = 1;
+  }
+  } catch (error) {
+    const evidence = { passed: false, failure: String(error), url: diagnosticPage?.url() ?? null };
+    fs.writeFileSync(path.join(outDir, 'ui_failure.json'), JSON.stringify(evidence, null, 2));
+    if (diagnosticPage && !diagnosticPage.isClosed()) {
+      await diagnosticPage.screenshot({path: path.join(outDir, 'ui_failure.png'), timeout: 5000}).catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    await browser.close();
   }
 }
 
