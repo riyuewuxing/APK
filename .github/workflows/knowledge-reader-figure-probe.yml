@@ -1,0 +1,75 @@
+name: Exact Reader figure renderer device regression
+on:
+  push:
+    branches: [validation/knowledge-svg]
+    paths:
+      - 'knowledge-reader-figure-probe/**'
+      - '.github/workflows/knowledge-reader-figure-probe.yml'
+permissions:
+  contents: read
+concurrency:
+  group: knowledge-reader-figure-probe
+  cancel-in-progress: false
+jobs:
+  reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: knowledge-reader-figure-probe
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify exact source blobs
+        working-directory: knowledge-reader-figure-probe
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          manifest=json.loads(pathlib.Path('source-manifest.json').read_text())
+          for row in manifest['files']:
+              data=pathlib.Path(row['path']).read_bytes()
+              blob=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+              assert blob==row['git_blob'],(row['path'],blob)
+              print(row['path'],blob,hashlib.sha256(data).hexdigest())
+          PY
+      - name: Build isolated Reader APK and instrumented test
+        working-directory: knowledge-reader-figure-probe
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run exact decoder and renderer on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -no-snapshot-save -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: |
+            cd knowledge-reader-figure-probe
+            mkdir -p evidence
+            status=0
+            gradle --no-daemon :app:connectedDebugAndroidTest || status=$?
+            adb pull /sdcard/Android/data/org.example.readerfigureprobe/files/ evidence/ || true
+            adb logcat -d -s AndroidRuntime:E > evidence/android-errors.log || true
+            find evidence -name '*.png' -type f -exec sha256sum {} +
+            exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-reader-figure-evidence
+          path: |
+            knowledge-reader-figure-probe/evidence/
+            knowledge-reader-figure-probe/app/build/outputs/androidTest-results/
+            knowledge-reader-figure-probe/app/build/reports/androidTests/
+          if-no-files-found: warn
+          retention-days: 7

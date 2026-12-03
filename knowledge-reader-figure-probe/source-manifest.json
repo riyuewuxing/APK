@@ -1,0 +1,41 @@
+{
+  "scope": "Exact generic Reader decoder/rendering sources; synthetic test data only. Not full app or content gate.",
+  "files": [
+    {
+      "path": "app/src/main/java/com/physicsmap/app/data/content/FigureSvgSafety.kt",
+      "git_blob": "6c79cc2cd9006e33be5dd96395ca6487a98218f6"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/data/content/ReaderBlockDecoder.kt",
+      "git_blob": "d7d2fd77aa56bf5d4059407ace232bc2e2164100"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/data/content/ContentBlockVocabulary.kt",
+      "git_blob": "571cff5e7b0a4903a49345894f095d9d7d8a833b"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/domain/model/ReaderBlock.kt",
+      "git_blob": "9db45333b58a86217129d8adfbfa6ee56ab57be8"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/domain/model/KnowledgeContentBlock.kt",
+      "git_blob": "a31fab1c2f6472ab587782332aa8b04290e38cca"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/presentation/ui/components/FigureRenderer.kt",
+      "git_blob": "e20d614c8b6e1fb049803a0253c0c24e71e3d7a5"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/presentation/ui/appearance/AppearanceConfig.kt",
+      "git_blob": "73d012c103be2336f6fb60f2f0c48b5c6b1c2f7a"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/presentation/ui/appearance/KnowledgeVisualTokens.kt",
+      "git_blob": "d86dfae614bad94b815c9da2ecce65140ce081af"
+    },
+    {
+      "path": "app/src/main/java/com/physicsmap/app/presentation/ui/designsystem/PhysicsTypography.kt",
+      "git_blob": "10c18423f44322e0ff0dfeeb54ff9a1d7623252e"
+    }
+  ]
+}
