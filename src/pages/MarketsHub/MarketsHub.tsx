@@ -165,10 +165,18 @@ export function MarketsHub({ defaultView = 'heatmap' }: MarketsHubProps) {
       ) : outerLoading ? (
         <Loading text={`正在加载${marketMeta.label}行业与行情数据...`} />
       ) : outerError || !outerData || outerData.status === 'UNAVAILABLE' ? (
-        <Empty
-          title={`${marketMeta.label}实时数据暂不可用`}
-          description={outerError ?? outerData?.warnings?.[0] ?? '网络受限或离线模式已启用'}
-        />
+        <>
+          <Empty
+            title={`${marketMeta.label}行情暂不可用`}
+            description={outerError ?? outerData?.warnings?.[0] ?? '网络受限或离线模式已启用'}
+          />
+          {isNativeApp() && view === 'heatmap' && (
+            <div className={styles.warnBanner}>
+              <a data-testid="external-heatmap-fallback" href="https://www.tradingview.com/heatmap/stock/" rel="noreferrer noopener" referrerPolicy="no-referrer">打开 TradingView 官方热力图（手机浏览器）</a>
+              <div>需要手机联网；在第三方页面选择市场，覆盖范围与行情时效以其页面为准。此入口仅供查看，不向投资分析引擎导入数据。</div>
+            </div>
+          )}
+        </>
       ) : (
         <>
           {outerData.warnings.length > 0 && (
