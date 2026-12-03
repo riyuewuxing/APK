@@ -2,7 +2,7 @@
   "schema": "stage5_reviewed_public_projection_v1",
   "private_source_commit": "a4c88c4f37a5ddd1122f07c60fe843cc485ac153",
   "public_base_commit": "cbfe83070dd875d536a4f1cc085f50c67894040a",
-  "scope": "Mixed-source reviewed public read-only frontend projection: pairing cache isolation, evidence freshness, and explicit unreviewed comparison gaps. Mock comparison rows are synthetic; no private account or backend records, credentials or full private parity. Adds native OTA activation receipts/readiness, public UI integration and synthetic emulator assertion; no private backend parity. Four-dimensional comparison display contract and synthetic positive/negative UI tests only; no private comparison admission or account payload projected. Withdraws expired comparison summary along with matrix; synthetic freshness regression. Mobile same-scope single-flight health resolver, bounded timeout and synthetic pairing contention regressions; existing emulator assertions unchanged.; asset-specific metrics header distinguishes observations and conditional calculations. R08: bounded descriptive reference group UI projection; synthetic desktop/mobile browser test, no live account or AI data. R08 read-only cockpit and generic deferred research UI gate, synthetic tests only; no private AI implementation or account records. R08: pairing-bound display and explicit completed-read browser assertions. R09: reviewed pairing namespace and API transport hardening, synthetic tests; exact action commits and least privileges. R10: existing public transport projection includes late-authorization response regression, synthetic only. R12: generic buffered HTTP deadline through response body, cancellation and reset; synthetic tests only. R12: shared authorization generation, public observation panel, independent partial coverage and retained prediction display; public synthetic fixtures only. R13: independent observation-version binding and explicit route, same-response sandboxed report, synthetic fixtures only. R14: public browser observation-card chrome clearance and both horizontal table ends verified; no business source changes or private parity. Mobile-only reviewed public changes: cache persistence, pairing rechecks, synthetic UI checks. The historical private_source_commit remains a mixed-projection provenance anchor, not current private parity. This review does not authorize signing, release, or research admission.",
+  "scope": "Mixed-source reviewed public read-only frontend projection: pairing cache isolation, evidence freshness, and explicit unreviewed comparison gaps. Mock comparison rows are synthetic; no private account or backend records, credentials or full private parity. Adds native OTA activation receipts/readiness, public UI integration and synthetic emulator assertion; no private backend parity. Four-dimensional comparison display contract and synthetic positive/negative UI tests only; no private comparison admission or account payload projected. Withdraws expired comparison summary along with matrix; synthetic freshness regression. Mobile same-scope single-flight health resolver, bounded timeout and synthetic pairing contention regressions; existing emulator assertions unchanged.; asset-specific metrics header distinguishes observations and conditional calculations. R08: bounded descriptive reference group UI projection; synthetic desktop/mobile browser test, no live account or AI data. R08 read-only cockpit and generic deferred research UI gate, synthetic tests only; no private AI implementation or account records. R08: pairing-bound display and explicit completed-read browser assertions. R09: reviewed pairing namespace and API transport hardening, synthetic tests; exact action commits and least privileges. R10: existing public transport projection includes late-authorization response regression, synthetic only. R12: generic buffered HTTP deadline through response body, cancellation and reset; synthetic tests only. R12: shared authorization generation, public observation panel, independent partial coverage and retained prediction display; public synthetic fixtures only. R13: independent observation-version binding and explicit route, same-response sandboxed report, synthetic fixtures only. R14: public browser observation-card chrome clearance and both horizontal table ends verified; no business source changes or private parity. Mobile-only reviewed public changes: cache persistence, pairing rechecks, synthetic UI checks. The historical private_source_commit remains a mixed-projection provenance anchor, not current private parity. This review does not authorize signing, release, or research admission. December 4 mobile regression: existing 44-path gate unchanged; supplemental mobile projection reviewed at pinned public commit in mobile_projection_manifest.json. Native synthetic pairing and cache fixture completed successfully. No claim of full private parity or permission to release.",
   "files": [
     {
       "path": ".github/workflows/build-apk.yml",
@@ -170,14 +170,14 @@
     },
     {
       "path": "src/platform/runtime.ts",
-      "public_blob_sha": "ec648cd424da887b0ac78ae39af72c57d311edf3",
-      "source_commit": null,
+      "public_blob_sha": "5a255f4c80fa5d456db6dc645bcf2cdd5ec47a25",
+      "source_commit": "016dd764090243e3ab271b7bfba7986506cd4076",
       "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
-      "prior_public_blob_sha": "c8d4baeef5b898c68a39074b29a6889e45eec970",
-      "prior_source_commit": "40dd9587e96eff09bd426405d4c34f6ac602c061",
-      "prior_projection_kind": "EXACT_REVIEWED_SOURCE",
-      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
-      "review_note": "Local purge-listener registration; existing pairing controls retained."
+      "prior_public_blob_sha": "ec648cd424da887b0ac78ae39af72c57d311edf3",
+      "prior_source_commit": null,
+      "prior_projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "reviewed_public_commit": "1121b1aab8984105f193453f7672c043d225b716",
+      "review_note": "Reviewed mobile pairing endpoint alternatives and scope isolation, public-only shared runtime; no private account payload."
     },
     {
       "path": "src/services/accountObservationBinding.test.ts",
@@ -203,20 +203,25 @@
     },
     {
       "path": "src/services/apiClient.test.ts",
-      "public_blob_sha": "2433db94422b6bb197473093e5df29ace5f190a2",
+      "public_blob_sha": "69596297acb14800e0f423085d5bb5f6087a2366",
       "source_commit": null,
-      "projection_kind": "REVIEWED_PUBLIC_GENERIC_R12"
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "prior_public_blob_sha": "2433db94422b6bb197473093e5df29ace5f190a2",
+      "prior_source_commit": null,
+      "prior_projection_kind": "REVIEWED_PUBLIC_GENERIC_R12",
+      "reviewed_public_commit": "1121b1aab8984105f193453f7672c043d225b716",
+      "review_note": "Synthetic transport and endpoint fallback tests; substituted example remote IP, no live user address."
     },
     {
       "path": "src/services/apiClient.ts",
-      "public_blob_sha": "1d0d416caaa5b40db23a6f6c95067709b4851bb7",
-      "source_commit": null,
+      "public_blob_sha": "f41583bda4fe24106abcbfd3f5aa9726e8108493",
+      "source_commit": "016dd764090243e3ab271b7bfba7986506cd4076",
       "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
-      "prior_public_blob_sha": "54b2ae4a5fc5883d7ef8ddf05484dc5eb0268a0a",
+      "prior_public_blob_sha": "1d0d416caaa5b40db23a6f6c95067709b4851bb7",
       "prior_source_commit": null,
-      "prior_projection_kind": "REVIEWED_PUBLIC_GENERIC_R12",
-      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
-      "review_note": "Async cache hydration with pairing-scope and authorization-generation rechecks."
+      "prior_projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "reviewed_public_commit": "1121b1aab8984105f193453f7672c043d225b716",
+      "review_note": "Reviewed bounded endpoint probes and authorized API routing; same health transport on native; no embedded host or account secrets."
     },
     {
       "path": "src/services/eodApi.test.ts",
@@ -308,6 +313,21 @@
     "reviewed_changed_files": 7,
     "prior_native_fixture_run": 47053357569,
     "public_regression_run": 47059929705,
+    "full_private_parity": false,
+    "release_authorized": false,
+    "registered_provider_added": false
+  },
+  "mobile_regression_review": {
+    "reviewed_public_commit": "1121b1aab8984105f193453f7672c043d225b716",
+    "prior_manifest_blob": "7bfee7520fc730c35233e399f128ab9753a25fb1",
+    "changed_existing_gate_paths": [
+      "src/platform/runtime.ts",
+      "src/services/apiClient.ts",
+      "src/services/apiClient.test.ts"
+    ],
+    "supplemental_manifest": "mobile_projection_manifest.json",
+    "public_regression_run": 47161534824,
+    "native_fixture_run": 47161534819,
     "full_private_parity": false,
     "release_authorized": false,
     "registered_provider_added": false
