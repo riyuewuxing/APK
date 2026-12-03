@@ -61,7 +61,7 @@ export function MarketsHub({ defaultView = 'heatmap' }: MarketsHubProps) {
     if (market === 'cn') return;
     const controller = new AbortController();
     const targetKey = `${market}::${refreshTick}`;
-    fetchGlobalMarketOverview(market as OuterMarketId, 'market_cap', 200, controller.signal)
+    fetchGlobalMarketOverview(market as OuterMarketId, 'market_cap', 200, controller.signal, refreshTick > 0)
       .then((res) => setOuterState({ key: targetKey, data: res, error: null }))
       .catch((err) => {
         if (err instanceof Error && err.name === 'AbortError') return;
@@ -171,7 +171,7 @@ export function MarketsHub({ defaultView = 'heatmap' }: MarketsHubProps) {
       ) : (
         <>
           {outerData.warnings.length > 0 && (
-            <div className={styles.warnBanner}>{outerData.warnings.join(' · ')}</div>
+            <div className={styles.warnBanner} data-testid="outer-market-source" data-market={outerData.market} data-source={outerData.mobile_source ?? 'workstation'} data-stale={String(outerData.stale)}>{outerData.warnings.join(' · ')}</div>
           )}
           {view === 'heatmap' && (
             <MarketsHeatmapView
