@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { independentBoardFromOverview } from '@/services/independentGlobalMarket';
 import { Card, Empty, Loading, triggerClickRipple, useToast } from '@/components/common';
 import {
   fetchGlobalBoardConstituents,
@@ -44,12 +45,15 @@ export function MarketsBoardsView({
 
   useEffect(() => {
     if (!activeSectorKey) return;
-    const reqKey = `${overview.market}::${activeSectorKey}`;
+    const reqKey = `${overview.market}::${activeSectorKey}::${overview.as_of_bj}::${overview.mobile_source ?? 'workstation'}`;
     const controller = new AbortController();
-    fetchGlobalBoardConstituents(overview.market, activeSectorKey, 'market_cap', 100, controller.signal)
-      .then((res) => setBoardDetail({ key: reqKey, data: res, loading: false, error: null }))
+    const getDetails = overview.mobile_source
+      ? Promise.resolve().then(() => independentBoardFromOverview(overview, activeSectorKey, 100))
+      : fetchGlobalBoardConstituents(overview.market, activeSectorKey, 'market_cap', 100, controller.signal);
+    getDetails
+      .then((res) => { if (!controller.signal.aborted) setBoardDetail({ key: reqKey, data: res, loading: false, error: null }); })
       .catch((err) => {
-        if (err instanceof Error && err.name === 'AbortError') return;
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
         setBoardDetail({
           key: reqKey,
           data: null,
@@ -58,7 +62,7 @@ export function MarketsBoardsView({
         });
       });
     return () => controller.abort();
-  }, [overview.market, activeSectorKey]);
+  }, [overview, activeSectorKey]);
 
   const filteredSectors = useMemo(() => {
     const kw = searchQuery.trim().toLowerCase();
@@ -68,7 +72,7 @@ export function MarketsBoardsView({
     );
   }, [overview.sectors, searchQuery]);
 
-  const reqKey = activeSectorKey ? `${overview.market}::${activeSectorKey}` : '';
+  const reqKey = activeSectorKey ? `${overview.market}::${activeSectorKey}::${overview.as_of_bj}::${overview.mobile_source ?? 'workstation'}` : '';
   const detailData = boardDetail.key === reqKey ? boardDetail.data : null;
   const detailError = boardDetail.key === reqKey ? boardDetail.error : null;
   const detailLoading = Boolean(reqKey) && boardDetail.key !== reqKey && !detailError;
