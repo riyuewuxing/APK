@@ -76,14 +76,31 @@ try{
   await connect();report.native=true;
   report.network.offline=await wait("navigator.onLine",x=>x===false,30000);
   const fixture=fixtureEntries();
+  fixture.retrievedAt=await evaluate('Date.now()-120000');
+  for(const [,entry] of fixture.entries) entry.retrievedAt=fixture.retrievedAt;
+  const snapshotExpr="(()=>({origin:location.origin,href:location.href,now:Date.now(),online:navigator.onLine,native:window.Capacitor?.isNativePlatform?.(),entries:Object.keys(localStorage).filter(k=>k.startsWith('mobile-stock-display-v1:')).map(k=>({key:k,at:JSON.parse(localStorage.getItem(k)).retrievedAt})),sentinel:localStorage.getItem('fixture-private-research-sentinel')}))()";
   report.seeded={symbol:fixture.symbol,retrievedAt:fixture.retrievedAt,count:fixture.entries.length};
   await evaluate("(()=>{const items="+JSON.stringify(fixture.entries)+";for(const [k,v] of items)localStorage.setItem(k,JSON.stringify(v));localStorage.setItem('fixture-private-research-sentinel','keep');return true})()");
+  report.beforeRestart=await evaluate(snapshotExpr);
+  if(report.beforeRestart.entries.length!==3)throw Error('Fixture seed write missing');
+  // WebView commits localStorage asynchronously. Verify persistence across reload before killing the process.
+  await sleep(1500);
+  await evaluate("location.reload();true").catch(()=>{});
+  await sleep(1500);
+  report.afterReload=await wait(snapshotExpr,x=>x?.entries?.length===3&&x.sentinel==='keep',15000);
   ws.close();ws=null;adb('shell','am','force-stop',pkg);
   await connect();
   await wait("navigator.onLine",x=>x===false,30000);
+  report.afterRestart=await evaluate(snapshotExpr);
+  if(report.afterRestart.entries.length!==3||report.afterRestart.sentinel!=='keep')throw Error('Fixture storage not preserved across force-stop');
   await evaluate("location.assign('/s/sh600519')");
   report.restored=await wait(stateExpr,x=>x?.quote==='snapshot'&&x.timeline==='snapshot'&&x.history==='snapshot'&&x.body&&x.canvases>=2&&x.text.includes('非实时'),90000);
   await sleep(800);report.screenshotSha256=shot('stock-offline-fixture');
+  await evaluate("(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.innerText.trim()==='周K');if(!b)throw Error('Weekly control absent');b.click();return true;})()");
+  await wait(stateExpr,x=>x?.history==='unavailable'&&x.text.includes('当前周期尚无已核验读取'));
+  await evaluate("(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.innerText.trim()==='日K');if(!b)throw Error('Daily control absent');b.click();return true;})()");
+  await wait(stateExpr,x=>x?.history==='snapshot'&&x.canvases>=2);
+  report.periodIsolationPassed=true;
   const kept=await evaluate("(()=>{const keys="+JSON.stringify(fixture.entries.map(([k])=>k))+";return keys.map(k=>JSON.parse(localStorage.getItem(k)).retrievedAt)})()");
   if(kept.some(t=>t!==fixture.retrievedAt))throw Error('Snapshot timestamp changed');
   report.originalTimestampsPreserved=true;
@@ -97,5 +114,5 @@ try{
   const empty=await evaluate("Object.keys(localStorage).filter(k=>k.startsWith('mobile-stock-display-v1:')).length");
   if(empty!==0)throw Error('Stock display cache not cleared');
   report.passed=true;
-}catch(e){report.error=String(e?.stack??e);throw e}
+}catch(e){report.error=String(e?.stack??e);try{report.diagnostics=await evaluate("(()=>({origin:location.origin,href:location.href,now:Date.now(),online:navigator.onLine,native:window.Capacitor?.isNativePlatform?.(),keys:Object.keys(localStorage).filter(k=>k.startsWith('mobile-stock-display-v1:')),body:document.body.innerText.slice(0,1200)}))()")}catch{};throw e}
 finally{try{shot('final')}catch{};fs.writeFileSync(out+'/result.json',JSON.stringify(report,null,2));console.log('NATIVE_STOCK_FIXTURE_REPORT',JSON.stringify(report));ws?.close();}
