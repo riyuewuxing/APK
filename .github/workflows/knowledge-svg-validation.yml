@@ -28,7 +28,9 @@ jobs:
           python-version: '3.12'
       - name: Run exact generic figure primitive tests
         timeout-minutes: 2
-        run: python -m unittest -v test_figure_core.py
+        run: |
+          python -m unittest -v test_figure_core.py
+          if [ -f analytic_family_selection.json ]; then python -m unittest -v test_analytic_family.py; fi
       - name: Install pinned Chromium and CJK fonts
         timeout-minutes: 6
         run: |
@@ -40,12 +42,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          python render_fixture.py --fixture fixtures.json --out evidence
+          if [ -f analytic_family_selection.json ]; then
+            python analytic_family.py --selection analytic_family_selection.json --out evidence/fixtures.json
+          else
+            cp fixtures.json evidence/fixtures.json
+          fi
+          python render_fixture.py --fixture evidence/fixtures.json --out evidence
           python - <<'PY'
           import csv, hashlib, json, pathlib
           root=pathlib.Path("evidence")
           rows=list(csv.DictReader((root/"render_manifest.csv").open()))
-          expected=json.loads(pathlib.Path("fixtures.json").read_text())
+          expected=json.loads((root/"fixtures.json").read_text())
           assert {r["concept_id"] for r in rows} == set(expected)
           assert len(rows)==len(expected)
           for r in rows:
