@@ -1,8 +1,8 @@
-name: Stock display Android fixture acceptance
+name: Final Android market and offline acceptance
 on:
   push:
     branches: [sol/mobile-independent-market-20261203]
-    paths: ['.github/workflows/stock-display-android.yml', 'e2e/verify_stock_display_fixture.mjs']
+    paths: ['.github/workflows/stock-display-android.yml', 'e2e/verify_stock_display_fixture.mjs', 'e2e/verify_live_cn_board.mjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,10 +45,17 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: adb install -r android/app/build/outputs/apk/debug/app-debug.apk && node e2e/verify_stock_display_fixture.mjs
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            node e2e/verify_live_cn_board.mjs || LIVE_FAILED=1
+            adb shell pm clear com.riyuewuxing.touzizhuanjia
+            node e2e/verify_stock_display_fixture.mjs
+            test "${LIVE_FAILED:-0}" = 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: stock-display-fixture-evidence
-          path: mobile_stock_fixture_evidence/
+          path: |
+            mobile_stock_fixture_evidence/
+            mobile_live_board_evidence/result.json
           if-no-files-found: warn
