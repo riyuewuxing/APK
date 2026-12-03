@@ -33,6 +33,12 @@ class AnalyticPhysics(unittest.TestCase):
         self.assertEqual((a.quadratic(3)-a.quadratic(1))/2,4)
         self.assertEqual(a.derivative(1),2)
         self.assertAlmostEqual((a.quadratic(1.00001)-a.quadratic(.99999))/.00002,2,places=8)
+    def test_trajectory_tangent(self):
+        for t in (.2,.5,.8):
+            h=1e-5
+            left=a.trajectory_point(t-h); right=a.trajectory_point(t+h)
+            for i,d in enumerate(a.trajectory_tangent(t)):
+                self.assertAlmostEqual((right[i]-left[i])/(2*h),d,places=7)
     def test_deterministic_svg_and_static_flags(self):
         keys=list(a.FIGURES)
         first=a.generate(keys)

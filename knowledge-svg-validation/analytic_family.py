@@ -154,18 +154,27 @@ def derivative_plot(c,ylabel,unit):
     legend(c,265,61,B,"切线斜率 2 "+unit)
     return p
 
+def trajectory_point(t):
+    p=(405,241); q=(430,90); r=(570,150)
+    return tuple((1-t)**2*p[i]+2*t*(1-t)*q[i]+t*t*r[i] for i in range(2))
+
+def trajectory_tangent(t):
+    p=(405,241); q=(430,90); r=(570,150)
+    return tuple(2*((1-t)*(q[i]-p[i])+t*(r[i]-q[i])) for i in range(2))
+
 def fig_avg_velocity():
     c=Canvas("平均速度与瞬时速度")
     derivative_plot(c,"x / m","m/s")
     c.text(495,100,"空间轨迹",16,'middle')
     P=(405,241);Q=(570,150)
-    c.path([P,(422,165),(476,133),(520,132),Q],width=2.5)
+    c.path([trajectory_point(i/80) for i in range(81)],width=2.5)
     c.line(P,Q,A,2.8,True)
-    c.line((476,133),(530,113),B,2.5,True)
+    p=trajectory_point(.5); d=trajectory_tangent(.5)
+    c.line(p,tuple(p[i]+.30*d[i] for i in range(2)),B,2.5,True)
     c.circle(P,3,INK,1,True);c.circle(Q,3,INK,1,True)
     c.text(400,262,"初位置",13,'middle');c.text(575,174,"末位置",13,'middle')
     c.text(509,227,"Δr",16,'middle')
-    c.text(538,108,"v",16)
+    c.text(525,131,"v",16)
     footer(c,"左图 x=(1 m/s²)t²；平均速度由位移而非路程决定。")
     return c.finish()
 

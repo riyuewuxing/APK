@@ -30,7 +30,14 @@ jobs:
         timeout-minutes: 2
         run: |
           python -m unittest -v test_figure_core.py
-          if [ -f analytic_family_selection.json ]; then python -m unittest -v test_analytic_family.py; fi
+          if [ -f analytic_family_selection.json ]; then
+            python -m unittest -v test_analytic_family.py
+            python - <<'PY'
+          import json, hashlib, analytic_family as family
+          for key, payload in family.generate(list(family.FIGURES)).items():
+              print("PUBLIC_ANALYTIC_SVG "+key+" "+hashlib.sha256(payload["svg"].encode()).hexdigest()+" "+json.dumps(payload,ensure_ascii=False,separators=(",",":")))
+          PY
+          fi
       - name: Install pinned Chromium and CJK fonts
         timeout-minutes: 6
         run: |
