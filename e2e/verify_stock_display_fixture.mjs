@@ -116,6 +116,17 @@ try{
   await sleep(700);shot('board-constituents-offline-fixture');
   const boardTimes=await evaluate("(()=>("+JSON.stringify(boardFixtures.map(([k])=>k))+").map(k=>JSON.parse(localStorage.getItem(k)).retrievedAt))()");
   if(boardTimes.some(t=>t!==fixture.retrievedAt))throw Error('Board time changed');
+  report.boardCompactEmpty=await evaluate("(()=>{const e=[...document.querySelectorAll('*')].find(e=>e.childElementCount===0&&e.innerText==='暂无可用板块 K 线');return e?.getBoundingClientRect().height||0})()");
+  await evaluate("location.assign('/heatmap')");
+  await click('[data-testid=markets-selector-cn]');
+  await click('[data-testid=markets-view-boards]');
+  report.boardList=await wait("document.querySelector('[data-testid=board-list-receipt][data-kind=industry]')?.innerText||''",t=>t.includes('非实时'));
+  await click('[data-testid=markets-view-rankings]');
+  report.rankings=await wait("document.querySelector('[data-testid=board-list-receipt][data-kind=industry]')?.innerText||''",t=>t.includes('非实时'));
+  await click('[data-testid=markets-view-heatmap]');
+  await click('[data-testid=markets-selector-hk]');
+  report.externalFallback=await wait("(()=>{const a=document.querySelector('[data-testid=external-heatmap-fallback]');return a?{href:a.href,rel:a.rel,referrerPolicy:a.referrerPolicy}:null})()",x=>x?.href==='https://www.tradingview.com/heatmap/stock/'&&x.rel.includes('noreferrer')&&x.referrerPolicy==='no-referrer',45000);
+  await sleep(500);shot('outer-view-fallback');
   await evaluate("location.assign('/settings?tab=mobile')");
   report.cacheBefore=await wait("document.querySelector('[data-testid=public-market-cache-settings]')?.innerText||''",t=>t.includes('个股报价及图表快照 3 项')&&t.includes('板块成分股快照 1 项')&&t.includes('A 股板块历史快照 1/2'));
   await evaluate("document.querySelector('[data-testid=public-market-cache-settings]').scrollIntoView({block:'center'})");await sleep(500);shot('stock-cache-settings');
