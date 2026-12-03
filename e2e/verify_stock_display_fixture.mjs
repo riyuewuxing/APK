@@ -77,6 +77,10 @@ try{
   report.network.offline=await wait("navigator.onLine",x=>x===false,30000);
   const fixture=fixtureEntries();
   fixture.retrievedAt=await evaluate('Date.now()-120000');
+  const board={rank:1,code:'hangye_FIXTURE',name:'合成行业板块',price:100,change:1,changePercent:1,amount:12345,totalMarketCap:null,turnoverRate:null,riseCount:null,fallCount:null,leadingStock:null,leadingStockChangePercent:null,source:'fixture',priceScale:'avg_price'};
+  const boardEntry={version:1,kind:'industry',code:board.code,retrievedAt:fixture.retrievedAt,rows:[{rank:1,code:'600519',name:'合成成分股',price:100.25,changePercent:1,amount:1000,turnoverRate:0.2,pe:20}]};
+  const boardFixtures=[['public-market-v1:/api/market/boards/industry',{retrievedAt:fixture.retrievedAt,rows:[board]}],['mobile-board-display-v1:industry:'+board.code,boardEntry]];
+  await evaluate("(()=>{for(const [k,v] of "+JSON.stringify(boardFixtures)+")localStorage.setItem(k,JSON.stringify(v));return true})()");
   for(const [,entry] of fixture.entries) entry.retrievedAt=fixture.retrievedAt;
   const snapshotExpr="(()=>({origin:location.origin,href:location.href,now:Date.now(),online:navigator.onLine,native:window.Capacitor?.isNativePlatform?.(),entries:Object.keys(localStorage).filter(k=>k.startsWith('mobile-stock-display-v1:')).map(k=>({key:k,at:JSON.parse(localStorage.getItem(k)).retrievedAt})),sentinel:localStorage.getItem('fixture-private-research-sentinel')}))()";
   report.seeded={symbol:fixture.symbol,retrievedAt:fixture.retrievedAt,count:fixture.entries.length};
@@ -101,18 +105,27 @@ try{
   await evaluate("(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.innerText.trim()==='日K');if(!b)throw Error('Daily control absent');b.click();return true;})()");
   await wait(stateExpr,x=>x?.history==='snapshot'&&x.canvases>=2);
   report.periodIsolationPassed=true;
+  await evaluate("(()=>{const c=[...document.querySelectorAll('canvas')].filter(c=>c.width>50&&c.height>50).at(-1);if(!c)throw Error('No chart');c.scrollIntoView({block:'center'});return true})()");
+  await sleep(800);shot('stock-chart-offline-fixture');
   const kept=await evaluate("(()=>{const keys="+JSON.stringify(fixture.entries.map(([k])=>k))+";return keys.map(k=>JSON.parse(localStorage.getItem(k)).retrievedAt)})()");
   if(kept.some(t=>t!==fixture.retrievedAt))throw Error('Snapshot timestamp changed');
   report.originalTimestampsPreserved=true;
+  await evaluate("location.assign('/boards/industry/hangye_FIXTURE')");
+  report.boardRestored=await wait("(()=>({board:document.querySelector('[data-testid=board-detail-source]')?.innerText,source:document.querySelector('[data-testid=board-constituent-source]')?.dataset.source,label:document.querySelector('[data-testid=board-constituent-source]')?.innerText,body:document.body.innerText.includes('合成行业板块')&&document.body.innerText.includes('合成成分股'),banner:document.querySelector('[data-testid=market-workstation-status]')?.innerText||''}))()",x=>x?.body&&x.source==='snapshot'&&x.board.includes('非实时')&&x.label.includes('非实时')&&!x.banner.includes('实时行情照常刷新'),45000);
+  await evaluate("document.querySelector('[data-testid=board-constituent-source]').scrollIntoView({block:'center'})");
+  await sleep(700);shot('board-constituents-offline-fixture');
+  const boardTimes=await evaluate("(()=>("+JSON.stringify(boardFixtures.map(([k])=>k))+").map(k=>JSON.parse(localStorage.getItem(k)).retrievedAt))()");
+  if(boardTimes.some(t=>t!==fixture.retrievedAt))throw Error('Board time changed');
   await evaluate("location.assign('/settings?tab=mobile')");
-  report.cacheBefore=await wait("document.querySelector('[data-testid=public-market-cache-settings]')?.innerText||''",t=>t.includes('个股报价及图表快照 3 项'));
+  report.cacheBefore=await wait("document.querySelector('[data-testid=public-market-cache-settings]')?.innerText||''",t=>t.includes('个股报价及图表快照 3 项')&&t.includes('板块成分股快照 1 项')&&t.includes('A 股板块历史快照 1/2'));
   await evaluate("document.querySelector('[data-testid=public-market-cache-settings]').scrollIntoView({block:'center'})");await sleep(500);shot('stock-cache-settings');
   await evaluate("(()=>{const card=document.querySelector('[data-testid=public-market-cache-settings]');const b=[...card.querySelectorAll('button')].find(e=>e.innerText.includes('清空公共行情快照'));if(!b)throw Error('clear unavailable');b.click();return true;})()");
-  report.cacheAfter=await wait("document.querySelector('[data-testid=public-market-cache-settings]')?.innerText||''",t=>t.includes('个股报价及图表快照 0 项'));
+  report.cacheAfter=await wait("document.querySelector('[data-testid=public-market-cache-settings]')?.innerText||''",t=>t.includes('个股报价及图表快照 0 项')&&t.includes('板块成分股快照 0 项')&&t.includes('A 股板块历史快照 0/2'));
   report.researchSentinel=await evaluate("localStorage.getItem('fixture-private-research-sentinel')");
   if(report.researchSentinel!=='keep')throw Error('Research sentinel erased');
   const empty=await evaluate("Object.keys(localStorage).filter(k=>k.startsWith('mobile-stock-display-v1:')).length");
   if(empty!==0)throw Error('Stock display cache not cleared');
+  if(await evaluate("Object.keys(localStorage).some(k=>k.startsWith('mobile-board-display-v1:')||k.startsWith('public-market-v1:/api/market/boards/'))"))throw Error('Board cache not cleared');
   report.passed=true;
 }catch(e){report.error=String(e?.stack??e);try{report.diagnostics=await evaluate("(()=>({origin:location.origin,href:location.href,now:Date.now(),online:navigator.onLine,native:window.Capacitor?.isNativePlatform?.(),keys:Object.keys(localStorage).filter(k=>k.startsWith('mobile-stock-display-v1:')),body:document.body.innerText.slice(0,1200)}))()")}catch{};throw e}
 finally{try{shot('final')}catch{};fs.writeFileSync(out+'/result.json',JSON.stringify(report,null,2));console.log('NATIVE_STOCK_FIXTURE_REPORT',JSON.stringify(report));ws?.close();}
