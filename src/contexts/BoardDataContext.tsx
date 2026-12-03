@@ -6,7 +6,8 @@
 import { useState, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { getIndustryList, getConceptList } from '@/services/sdk';
 import type { IndustryBoard, ConceptBoard } from 'stock-sdk';
-import { BoardDataContext } from './boardDataValueContext';
+import { getMobileMarketReadReceipt } from '@/services/mobileMarketRouting';
+import { BoardDataContext, type BoardDataContextValue } from './boardDataValueContext';
 import { useAppSettings } from './useAppSettings';
 import { usePolling } from '@/hooks';
 
@@ -23,6 +24,7 @@ export function BoardDataProvider({ children }: BoardDataProviderProps) {
   const [conceptList, setConceptList] = useState<ConceptBoard[]>([]);
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+  const [boardStatus, setBoardStatus] = useState<NonNullable<BoardDataContextValue['boardStatus']>>({});
   const [subscriberCount, setSubscriberCount] = useState(0);
 
   const isFetchingRef = useRef(false);
@@ -43,15 +45,21 @@ export function BoardDataProvider({ children }: BoardDataProviderProps) {
 
     isFetchingRef.current = true;
     try {
-      const [industry, concept] = await Promise.all([
+      const [industry, concept] = await Promise.allSettled([
         getIndustryList(),
         getConceptList(),
       ]);
 
-      setIndustryList(industry);
-      setConceptList(concept);
+      const industryOk = industry.status === 'fulfilled' && industry.value.length > 0;
+      const conceptOk = concept.status === 'fulfilled' && concept.value.length > 0;
+      if (industry.status === 'fulfilled' && industryOk) setIndustryList(industry.value);
+      if (concept.status === 'fulfilled' && conceptOk) setConceptList(concept.value);
+      setBoardStatus(prev => ({
+        industry: { failed: !industryOk, receipt: industryOk ? getMobileMarketReadReceipt('/api/market/boards/industry') : prev.industry?.receipt },
+        concept: { failed: !conceptOk, receipt: conceptOk ? getMobileMarketReadReceipt('/api/market/boards/concept') : prev.concept?.receipt },
+      }));
       lastUpdatedRef.current = Date.now();
-      setLastUpdated(lastUpdatedRef.current);
+      if (industryOk || conceptOk) setLastUpdated(lastUpdatedRef.current);
     } catch (error) {
       console.error('[BoardDataContext] Fetch error:', error);
     } finally {
@@ -83,12 +91,13 @@ export function BoardDataProvider({ children }: BoardDataProviderProps) {
     () => ({
       industryList,
       conceptList,
+      boardStatus,
       loading,
       lastUpdated,
       refresh,
       subscribe,
     }),
-    [industryList, conceptList, loading, lastUpdated, refresh, subscribe]
+    [industryList, conceptList, boardStatus, loading, lastUpdated, refresh, subscribe]
   );
 
   return (
