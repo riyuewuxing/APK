@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMobileCacheScope } from '@/platform/runtime';
-import { clearOfflineSnapshots, readOfflineSnapshotAsync, writeOfflineSnapshotsBatch, getOfflineCacheStats } from './offlineCache';
+import { clearOfflineSnapshots, readOfflineSnapshotAsync, writeOfflineSnapshot, writeOfflineSnapshotsBatch, getOfflineCacheStats } from './offlineCache';
 
 function memoryStorage() {
   const data = new Map<string,string>();
@@ -40,5 +40,19 @@ describe('paired offline research bundle', () => {
     await expect(writeOfflineSnapshotsBatch(entry, { ...meta(), fetchedAt: 'invalid' })).rejects.toThrow();
     await expect(writeOfflineSnapshotsBatch(entry, { ...meta(), assertCurrent: () => { throw new Error('revoked'); } })).rejects.toThrow();
     expect((await getOfflineCacheStats()).count).toBe(0);
+  });
+
+  it('does not replace newer persisted data with an older bundle or single response', async () => {
+    const key='/api/research/MONOTONIC_TEST?asset_type=stock';
+    const scope=getMobileCacheScope();
+    const older='2025-01-01T00:00:00Z', newer='2025-02-01T00:00:00Z';
+    await writeOfflineSnapshotsBatch({[key]:{version:'newer'}},{...meta(),fetchedAt:newer});
+    await expect(writeOfflineSnapshotsBatch({[key]:{version:'older'}},{...meta(),fetchedAt:older})).rejects.toThrow('拒绝较旧');
+    writeOfflineSnapshot(key,{version:'older'},{scope,sourceUrl:meta().sourceUrlBase+key,fetchedAt:older});
+    const raw=localStorage.getItem('tz.offline_snapshot.v1:'+scope+':'+key);
+    expect(raw).not.toBeNull();
+    expect(JSON.parse(raw!).payload.version).toBe('newer');
+    expect((await readOfflineSnapshotAsync<{version:string}>(key))?.payload.version).toBe('newer');
+    expect((await getOfflineCacheStats(scope)).lastFullSyncAt).toBe(newer);
   });
 });
