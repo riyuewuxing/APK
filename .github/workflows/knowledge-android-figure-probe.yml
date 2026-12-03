@@ -1,0 +1,53 @@
+name: Isolated Android static figure parser
+on:
+  push:
+    branches: [validation/knowledge-svg]
+    paths:
+      - 'knowledge-android-figure-probe/**'
+      - '.github/workflows/knowledge-android-figure-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: knowledge-android-figure-probe
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify JVM and build instrumentation
+        working-directory: knowledge-android-figure-probe
+        run: |
+          sha256sum app/src/main/java/com/physicsmap/app/data/content/FigureSvgSafety.kt
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on Android 16 API 36
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -no-snapshot-save -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: cd knowledge-android-figure-probe && gradle --no-daemon :app:connectedDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-static-figure-probe-results
+          path: |
+            knowledge-android-figure-probe/app/build/test-results/
+            knowledge-android-figure-probe/app/build/outputs/androidTest-results/
+            knowledge-android-figure-probe/app/build/reports/tests/
+          if-no-files-found: warn
