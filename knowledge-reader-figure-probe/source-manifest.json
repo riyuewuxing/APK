@@ -35,7 +35,7 @@
     },
     {
       "path": "app/src/main/java/com/physicsmap/app/presentation/ui/components/FigureRenderer.kt",
-      "git_blob": "31321ddc0fd4d93e4e59e86bb24e8415e6db678b"
+      "git_blob": "c7ef111b1a5514ac0a5fb408433d531d1f356120"
     },
     {
       "path": "app/src/main/java/com/physicsmap/app/data/content/SharedFigureReferenceIndex.kt",

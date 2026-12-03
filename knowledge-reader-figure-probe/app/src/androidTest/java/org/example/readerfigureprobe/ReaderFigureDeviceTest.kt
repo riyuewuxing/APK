@@ -1,6 +1,8 @@
 package org.example.readerfigureprobe
 
 import android.graphics.Bitmap
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.graphics.Color
 import android.view.View
 import android.view.PixelCopy
@@ -124,6 +126,19 @@ class ReaderFigureDeviceTest {
         return result
     }
 
+    // Gradle removes the test application after connected tests; public Downloads is retained.
+    private fun saveEvidence(name: String, bitmap: Bitmap) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.png")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/reader_figure_probe")
+        }
+        val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+        resolver.openOutputStream(uri).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, checkNotNull(it))) }
+    }
+
     private fun verifyPaint(name: String, expected: Int) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val out = checkNotNull(instrumentation.targetContext.getExternalFilesDir(null))
@@ -169,7 +184,10 @@ class ReaderFigureDeviceTest {
                         Log.i("ReaderProbe", "$name $lastState window=${shot.width}x${shot.height} samples=$colors match=$count")
                         diagnostic.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     }
-                    if (near) file.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    if (near) {
+                        file.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        saveEvidence(name, shot)
+                    }
                     near
                 } finally { shot.recycle() }
             }
@@ -177,6 +195,7 @@ class ReaderFigureDeviceTest {
             val shot = windowShot()
             if (shot != null) try {
                 diagnostic.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                runCatching { saveEvidence("$name-failed", shot) }.onFailure { Log.e("ReaderProbe", "evidence save failed", it) }
             } finally { shot.recycle() }
             Log.e("ReaderProbe", "FAILED $name expected=$expected actual=$lastPixel attempts=$attempts $lastState", error)
             throw error

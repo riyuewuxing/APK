@@ -3,6 +3,7 @@ package com.physicsmap.app.presentation.ui.components
 import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.view.MotionEvent
+import android.util.Base64
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -85,7 +86,10 @@ internal fun FigureRenderer(block: ReaderBlock.Figure, modifier: Modifier = Modi
                         webView.contentDescription = block.altText
                         if (webView.tag != document) {
                             webView.tag = document
-                            webView.loadDataWithBaseURL(null, document, "text/html", "UTF-8", null)
+                            // Use an explicit, opaque UTF-8 data document; avoid about:blank/base-URL
+                            // interpretation of raw HTML containing SVG color hashes and Unicode.
+                            val encoded = Base64.encodeToString(document.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                            webView.loadData(encoded, "text/html", "base64")
                         }
                     }
                 )
@@ -182,6 +186,7 @@ private fun FigurePlaceholder(modifier: Modifier) {
 private fun figureDocument(svg: String, ink: String, accent: String, muted: String): String = """
     <!doctype html>
     <html><head>
+      <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
       <style>
         html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
