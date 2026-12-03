@@ -99,5 +99,5 @@ export async function readThsBoardDaily(code:string){
   const x=await single('daily:'+code,()=>p.daily(id.thscode,start,end,'none'));assertCurrent(p,generation);
   // The API date is UTC ms, interpreted on the exchange calendar (not device locale).
   const format=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'});
-  return {rows:x.rows.slice(-60).map(r=>({date:format.format(new Date(r.dateMs)),open:r.open,high:r.high,low:r.low,close:r.close})),receipt:receipt(x,x.rows.length)};
+  return {rows:x.rows.slice(-60).map(r=>({date:format.format(new Date(r.dateMs)),open:r.open,high:r.high,low:r.low,close:r.close})),receipt:receipt(x,Math.min(x.rows.length,60))};
 }
