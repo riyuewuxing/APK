@@ -1,0 +1,26 @@
+name: Generic corrected model numerical validation
+on:
+  push:
+    branches: [validation/knowledge-svg]
+    paths:
+      - 'knowledge-model-repaired/**'
+      - '.github/workflows/knowledge-model-repaired.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: knowledge-model-repaired
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Run independent numerical and parameter-domain checks
+        working-directory: knowledge-model-repaired
+        run: |
+          python -m unittest -v test_corrected_models.py
+          sha256sum corrected_models.py test_corrected_models.py
