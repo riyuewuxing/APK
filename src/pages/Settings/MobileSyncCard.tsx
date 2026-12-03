@@ -32,6 +32,7 @@ import {
   type MobilePairingInfo,
   type WebBundleManifest,
 } from '@/services/expertApi';
+import { clearPublicMarketSnapshots, getPublicMarketCacheStats } from '@/services/publicMarketCache';
 import styles from './Settings.module.css';
 
 function formatApkMb(bytes?: number): string {
@@ -67,7 +68,7 @@ function formatChannelBadge(status: BackendStatusSnapshot): {
   }
   if (status.channel === 'offline') {
     return {
-      label: '离线快照模式（桌面主机未在线，实时行情仍可用）',
+      label: '电脑未连接（研究与成果同步受限，公共行情状态见市场页）',
       tone: 'warn',
     };
   }
@@ -80,6 +81,7 @@ function formatChannelBadge(status: BackendStatusSnapshot): {
 export function MobileSyncCard() {
   const toast = useToast();
   const native = isNativeApp();
+  const [publicStats, setPublicStats] = useState(getPublicMarketCacheStats);
 
   const initialConfig = getMobileConnectionConfig();
   const [lanUrl, setLanUrl] = useState(initialConfig.lanUrl);
@@ -591,6 +593,18 @@ export function MobileSyncCard() {
                 >
                   清空手机配对
                 </Button>
+              </div>
+
+              <div className={styles.otaBox} data-testid="public-market-cache-settings">
+                <div className={styles.settingInfo}>
+                  <span className={styles.settingLabel}>手机独立公共行情快照</span>
+                  <span className={styles.settingDesc}>无需电脑配对；浏览市场时自动获取并保存，断网时显示历史快照。已保存 {publicStats.count}/7 组，约 {(publicStats.approximateBytes / (1024 * 1024)).toFixed(2)} MB。与电脑研究成果缓存分开管理。</span>
+                  {publicStats.newest !== null && <span className={styles.settingDesc}>最近保存：{new Date(publicStats.newest).toLocaleString('zh-CN', { hour12:false })}</span>}
+                </div>
+                <div className={styles.mobileActionRow}>
+                  <Button size="sm" variant="secondary" icon={<RefreshCw size={14} />} onClick={() => setPublicStats(getPublicMarketCacheStats())}>刷新缓存统计</Button>
+                  <Button size="sm" variant="secondary" icon={<Trash2 size={14} />} onClick={() => { clearPublicMarketSnapshots(); setPublicStats(getPublicMarketCacheStats()); toast.info('已清除手机独立公共行情快照；再次浏览会重新获取。'); }}>清空公共行情快照</Button>
+                </div>
               </div>
 
               <div className={styles.otaBox}>
