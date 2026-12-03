@@ -476,7 +476,7 @@ export function Heatmap() {
       {/* 热力图 */}
       <div className={styles.chartCard}>
         {activeBoardStatus && (activeBoardStatus.receipt || activeBoardStatus.failed) && (
-          <div data-testid="board-market-source" role="status" style={{ padding: '6px 12px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+          <div data-testid="board-market-source" data-kind={config.dimension} data-source={activeBoardStatus.receipt?.source ?? "unavailable"} data-retrieved-at={activeBoardStatus.receipt?.retrievedAt ?? ""} role="status" style={{ padding: '6px 12px', fontSize: '12px', color: 'var(--text-secondary)' }}>
             {activeBoardStatus.receipt && (
               <span>{activeBoardStatus.receipt.source === 'mobile' ? '手机联网 · 行情可能延迟' : activeBoardStatus.receipt.source === 'snapshot' ? '离线快照 · 非实时' : '电脑转发 · 行情可能延迟'} · 获取时间 {new Date(activeBoardStatus.receipt.retrievedAt).toLocaleString()}</span>
             )}
