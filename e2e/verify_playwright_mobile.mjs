@@ -783,6 +783,51 @@ async function main() {
     toastSafeOk,
   });
 
+  // A clean unpaired Android context must preserve access to ordinary market pages
+  // without showing a full-page connection warning. No workstation data is fetched.
+  const isolated = await browser.newContext({viewport: {width: 412, height: 915}, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN'});
+  await isolated.addInitScript(() => {
+    window.CapacitorCustomPlatform = {name:'android'};
+    localStorage.setItem('tz.mobile.connection.v1', JSON.stringify({lanUrl:'',remoteUrl:'',deviceToken:'',autoWebBundleSync:false}));
+    localStorage.setItem('tz.active.global.market.v1','kr');
+  });
+  await isolated.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.origin === new URL(args.baseUrl).origin) return route.continue();
+    return handleExternalQuoteRoute(route);
+  });
+  const isolatedPage = await isolated.newPage();
+  diagnosticPage = isolatedPage;
+  const disclosureCheck = {watchlist:false, market:false, source:false, actions:false};
+  await isolatedPage.goto(args.baseUrl + '/watchlist', {waitUntil:'domcontentloaded'});
+  const conn = isolatedPage.getByTestId('mobile-connection-details');
+  await conn.waitFor({state:'visible',timeout:8000});
+  const compact = async locator => locator.evaluate(el => !el.open && el.getBoundingClientRect().height <= 36 && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)');
+  if (!await compact(conn)) throw Error('offline connection notice is not compact and neutral');
+  disclosureCheck.watchlist = true;
+  await isolatedPage.screenshot({path:path.join(outDir,'19_watchlist_connection_compact.png')});
+  await conn.locator('summary').click();
+  await conn.getByRole('button',{name:'重连主机'}).waitFor({state:'visible',timeout:5000});
+  await conn.getByRole('button',{name:'配对设置'}).waitFor({state:'visible',timeout:5000});
+  await conn.getByText('研究快照：',{exact:false}).waitFor({state:'visible',timeout:5000});
+  disclosureCheck.actions = true;
+  await conn.locator('summary').click();
+  await isolatedPage.goto(args.baseUrl + '/markets',{waitUntil:'domcontentloaded'});
+  await isolatedPage.getByTestId('markets-selector-kr').click();
+  const source = isolatedPage.getByTestId('outer-market-source');
+  await source.waitFor({state:'visible',timeout:8000});
+  if (!await compact(conn) || !await compact(source)) throw Error('mobile market disclosures are not compact');
+  disclosureCheck.market = true;
+  await isolatedPage.screenshot({path:path.join(outDir,'20_market_source_compact.png')});
+  await source.locator('summary').click();
+  const sourceInfo = await source.locator('div').innerText();
+  if (!(await source.locator('div').isVisible()) || !sourceInfo.trim()) throw Error('source disclosure missing');
+  disclosureCheck.source = true;
+  await isolatedPage.screenshot({path:path.join(outDir,'21_market_source_expanded.png')});
+  console.log('COMPACT_DISCLOSURE_REPORT',JSON.stringify(disclosureCheck));
+  await isolated.close();
+  diagnosticPage = page;
+
   const report = {
     passed:
       pageErrors.length === 0 &&
@@ -796,6 +841,7 @@ async function main() {
       toastSafeOk &&
       fontScaleCheck.passed &&
       offlineSyncCheck.passed &&
+      Object.values(disclosureCheck).every(Boolean) &&
       screenshots.length >= 13,
     pageErrors,
     consoleErrors,
@@ -810,6 +856,7 @@ async function main() {
     offlineSyncCheck,
     screenshots,
     marketFixtureAudit,
+    disclosureCheck,
   };
 
   fs.writeFileSync(path.join(outDir, 'ui_report.json'), JSON.stringify(report, null, 2), 'utf-8');
