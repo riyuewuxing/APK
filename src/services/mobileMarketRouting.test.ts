@@ -47,3 +47,17 @@ describe('public snapshot fallback', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 });
+
+it('never waits for either network path when offline board snapshot is available',async()=>{
+ const path='/api/market/boards/industry',at=Date.now()-1000;
+ const rows=[{code:'hangye_TEST',name:'合成板块',changePercent:1,amount:123,leadingStock:null}];
+ const net=vi.fn(async()=>{throw Error('network should not run')});
+ vi.stubGlobal('navigator',{onLine:false});
+ vi.stubGlobal('localStorage',{getItem:(k:string)=>k==='public-market-v1:'+path?JSON.stringify({retrievedAt:at,rows}):null});
+ try{
+  await expect(loadMobileMarketRows(net,net,path)).resolves.toEqual(rows);
+  expect(getMobileMarketReadReceipt(path)).toEqual({source:'snapshot',retrievedAt:at});
+  await expect(loadMobileMarketRows(net,net,'/api/market/boards/concept')).rejects.toThrow('尚无可用');
+  expect(net).not.toHaveBeenCalled();
+ }finally{vi.unstubAllGlobals()}
+});
