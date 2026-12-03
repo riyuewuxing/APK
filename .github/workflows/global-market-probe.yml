@@ -27,3 +27,11 @@ jobs:
           })); console.log(JSON.stringify(results.map(r=>r.status==='rejected'?String(r.reason):'OK')));
           if(results.some(r=>r.status==='rejected'))process.exitCode=1;
           JS
+
+      - name: Verify EUR conversion reference
+        run: |
+          node --input-type=module <<'JS'
+          const r=await fetch('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=GBP,CHF,DKK,SEK,NOK,PLN,CZK,HUF,USD',{signal:AbortSignal.timeout(10000)});
+          if(!r.ok)throw Error('FX HTTP '+r.status);
+          const j=await r.json(); console.log(JSON.stringify(j));if(j.base!=='EUR'||!j.rates?.GBP||!j.rates?.CHF)throw Error('missing rates');
+          JS
