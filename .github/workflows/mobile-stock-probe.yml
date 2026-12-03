@@ -1,50 +1,12 @@
-name: Mobile individual public data probe
+# Previous live-source experiment preserved in Git history and completed Actions records.
+name: Archived mobile-stock-probe
 on:
-  push:
-    branches: [sol/mobile-independent-market-20261203]
-    paths: ['.github/workflows/mobile-stock-probe.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  probe:
+  archived:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 1
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-        with:
-          version: '10.34.4'
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - run: pnpm install --frozen-lockfile
-      - name: Independent exact symbol, search and chart observations
-        run: |
-          node --input-type=module <<'JS'
-          const columns=['name','description','close','change','volume','market_cap_basic','sector','industry','sector.tr','industry.tr','exchange','currency','Value.Traded','price_earnings_ttm','country','type','prev_close_price','change_abs'];
-          const tickers=['HKEX:700','TSE:7203','KRX:005930','XETR:SAP','LSE:AZN','EURONEXT:ASML'];
-          async function scan(region,body){
-            const r=await fetch('https://scanner.tradingview.com/'+region+'/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,columns,options:{lang:'zh'}}),signal:AbortSignal.timeout(12000)});
-            const j=await r.json();return {status:r.status,total:j.totalCount,rows:j.data?.slice(0,15)};
-          }
-          const obs=await Promise.allSettled([
-            scan('global',{symbols:{tickers}}),
-            scan('america',{filter:[{left:'exchange',operation:'in_range',right:['NASDAQ','NYSE','AMEX']},{left:'name',operation:'in_range',right:['AAPL','TSM','BRK.B']}],range:[0,30]}),
-            scan('global',{filter:[{left:'name',operation:'match',right:'AAPL'},{left:'exchange',operation:'in_range',right:['NASDAQ','NYSE','AMEX','HKEX','TSE','KRX','KOSDAQ','XETR','EURONEXT','LSE','SIX']}],range:[0,15]})
-          ]);console.log('SCAN',JSON.stringify(obs));
-          for(const symbol of ['0700.HK','AAPL','7203.T','005930.KS','SAP.DE','AZN.L']){
-            try{
-              const r=await fetch('https://query1.finance.yahoo.com/v8/finance/chart/'+symbol+'?interval=1d&range=1mo',{signal:AbortSignal.timeout(10000)});
-              const j=await r.json();const x=j.chart?.result?.[0];console.log('CHART',JSON.stringify({symbol,status:r.status,meta:x?.meta,count:x?.timestamp?.length,first:x?.indicators?.quote?.[0]?.close?.[0],error:j.chart?.error}));
-            }catch(e){console.log('CHART',JSON.stringify({symbol,error:String(e)}))}
-          }
-          const sdkMod=await import('stock-sdk');console.log('SDK_EXPORTS',Object.keys(sdkMod));
-          const {StockSDK}=sdkMod;
-          if(StockSDK){
-            const sdk=new StockSDK({timeout:8000,retry:{maxRetries:0,baseDelay:100,maxDelay:100,backoffMultiplier:1}});
-            for(const [name,fn] of [['cn_daily',()=>sdk.kline.cn('600519',{period:'daily',adjust:'qfq'})],['cn_minute',()=>sdk.kline.cnMinute('600519',{period:'5'})],['cn_timeline_sh',()=>sdk.quotes.timeline('sh600519')],['cn_timeline_suffix',()=>sdk.quotes.timeline('600519.SH')],['cn_daily_prefixed',()=>sdk.kline.cn('sh600519',{period:'daily',adjust:'qfq',startDate:'20260101'})],['cn_quotes_prefixed',()=>sdk.quotes.cn(['sh600519'])],['cn_search',()=>sdk.search('贵州茅台')]]){
-              try{const x=await fn();console.log('SDK',JSON.stringify({name,count:Array.isArray(x)?x.length:x?.data?.length,first:Array.isArray(x)?x[0]:x?.data?.[0]}));}catch(e){console.log('SDK',JSON.stringify({name,error:String(e)}))}
-            }
-          }
-          JS
+      - run: echo "Archived. No automated requests to unreviewed providers. Use the authorized provider acceptance workflow."
