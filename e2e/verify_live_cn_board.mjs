@@ -74,15 +74,20 @@ async function visit(kind,source){
  return wait(chartExpr,x=>x?.kind===kind&&x?.key===kind&&x?.source===source&&x?.at>0&&x?.count>=5&&x.painted,45000);
 }
 try{
+ report.clearResult=adb('shell','pm','clear',pkg);
+ if(report.clearResult!=='Success')throw Error('Failed to clear disposable test app');
+ const cleanEpoch=Number(adb('shell','date','+%s'))*1000;
+ if(!Number.isFinite(cleanEpoch)||cleanEpoch<=0)throw Error('Device clock unavailable');
  await connect();report.native=true;report.network.online=await evaluate('navigator.onLine');
  if(!report.network.online)throw Error('Device network unavailable');
- report.cleanStart=await evaluate("!Object.keys(localStorage).some(k=>k.startsWith('public-market-v1:')||k==='tz.mobile.connection.v1')");
- if(!report.cleanStart)throw Error('Not a fresh unpaired installation');
+ report.cleanStart=true;
+ report.unpaired=await evaluate("(()=>{const x=JSON.parse(localStorage.getItem('tz.mobile.connection.v1')||'{}');return !x.lanUrl&&!x.remoteUrl&&!x.deviceToken})()");
+ if(!report.unpaired)throw Error('Unexpected workstation pairing');
  await navigate();
  for(const kind of ['industry','concept'])report.online[kind]=await visit(kind,'mobile');
  report.saved=await evaluate(snapshotExpr);
  for(const kind of ['industry','concept']){
-  const x=report.saved[kind];if(!x||!x.sourceOk||x.count<5||x.at!==report.online[kind].at)throw Error('Direct Sina snapshot missing or identity mismatch '+kind);
+  const x=report.saved[kind];if(!x||!x.sourceOk||x.count<5||x.at<cleanEpoch||x.at!==report.online[kind].at)throw Error('Direct Sina snapshot missing or identity mismatch '+kind);
  }
  ws.close();ws=null;adb('shell','am','force-stop',pkg);
  adb('shell','cmd','connectivity','airplane-mode','enable');adb('shell','svc','wifi','disable');adb('shell','svc','data','disable');
