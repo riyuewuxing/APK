@@ -71,6 +71,40 @@ class ReaderFigureDeviceTest {
         assertTrue(decoded(svg("#D42636"), "") is ReaderBlock.Unknown)
     }
 
+    @Test fun rawWebViewSoftwareAndHtmlControl() {
+        // Isolate Chromium compositor vs inline SVG policy, without changing production source.
+        val html = mutableStateOf(false)
+        val software = mutableStateOf(false)
+        rule.setContent {
+            androidx.compose.runtime.key(html.value, software.value) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { context ->
+                        WebView(context).apply {
+                            if (software.value) setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                            setBackgroundColor(Color.WHITE)
+                            settings.javaScriptEnabled = false
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.blockNetworkLoads = true
+                            val content = if (html.value) "<html><body style='margin:0;background:#D42636'></body></html>" else
+                                "<html><body style='margin:0'><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 360' style='width:100%;height:100vh'><rect x='0' y='0' width='640' height='360' fill='#D42636'/></svg></body></html>"
+                            loadData(android.util.Base64.encodeToString(content.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP), "text/html", "base64")
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        val outcomes = linkedMapOf<String, Boolean>()
+        for (sw in listOf(false, true)) for (plain in listOf(false, true)) {
+            val name = "control-" + (if (sw) "software" else "hardware") + "-" + (if (plain) "html" else "svg")
+            rule.runOnIdle { software.value = sw; html.value = plain }
+            outcomes[name] = runCatching { verifyPaint(name, Color.rgb(212, 38, 54)) }.isSuccess
+            Log.i("ReaderProbe", "$name = ${outcomes[name]}")
+        }
+        assertTrue("No raw WebView control painted: $outcomes", outcomes.values.any { it })
+    }
+
     @Test fun actualRendererDisplaysAndSurvivesThemeAndDocumentChange() {
         val theme = mutableStateOf(ThemePreset.EDITORIAL_PAPER)
         val block = mutableStateOf(decoded(svg("#D42636")) as ReaderBlock.Figure)
