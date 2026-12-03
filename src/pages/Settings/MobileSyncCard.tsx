@@ -240,10 +240,15 @@ export function MobileSyncCard() {
       try {
         const resolved = await resolveActiveBackendBase(true);
         if (resolved.channel !== 'offline') {
+          // Health is public; confirm an authenticated, non-cached read before
+          // reporting successful pairing. "available: false" is a valid response.
+          const scope = getMobileCacheScope();
+          const release = await fetchLatestAppRelease();
+          if (scope !== getMobileCacheScope()) return;
+          setRemoteAppRelease(release);
           const picked = formatChannelBadge(getBackendStatusSnapshot()).label;
-          toast.success(picked);
+          toast.success(picked + ' · 配对验证通过');
           void handleCheckManifest(true);
-          void handleCheckAppRelease(true);
         } else if (hasConfiguredRemoteBackend(saved)) {
           toast.info('当前未能连通电脑主机，将自动展示本地离线快照');
         } else {
@@ -252,7 +257,7 @@ export function MobileSyncCard() {
       } catch (err) {
         // A pairing change may supersede the probe; do not announce old-host success.
         if (!(err instanceof Error && err.name === 'PairingChangedError')) {
-          toast.error('连接检测失败，请核对配置后重试');
+          toast.error(err instanceof Error && /401|403|授权|令牌/.test(err.message) ? '配对令牌验证失败，请从电脑重新复制配对码' : '连接检测失败，请核对配置后重试');
         }
       } finally {
         setTestingConn(false);
