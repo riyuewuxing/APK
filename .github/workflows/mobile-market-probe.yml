@@ -49,3 +49,32 @@ jobs:
           console.log(JSON.stringify({checkedAt: new Date().toISOString(), evidence}, null, 2));
           if (evidence.some(x => !x.count)) process.exitCode = 1;
           JS
+
+  sina-board-observation:
+    if: ${{ github.event.repository.visibility == 'public' && github.ref == 'refs/heads/sol/mobile-independent-market-20261203' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Check independent HTTPS provider schema and availability
+        run: |
+          node --input-type=module <<'JS'
+          for (const kind of ['industry','class']) {
+            const url = 'https://money.finance.sina.com.cn/q/view/newFLJK.php?param=' + kind;
+            try {
+              const r = await fetch(url, { signal: AbortSignal.timeout(12000), redirect: 'error', headers: { Accept: 'text/plain, application/javascript, */*' } });
+              const data = new Uint8Array(await r.arrayBuffer());
+              const ct = r.headers.get('content-type');
+              const utf8 = new TextDecoder('utf-8', {fatal: true});
+              let body;
+              try { body = utf8.decode(data); } catch { body = new TextDecoder('gb18030').decode(data); }
+              console.log(JSON.stringify({kind, url, status:r.status, contentType:ct, bytes:data.length, prefix:body.slice(0, 480), suffix:body.slice(-60)}));
+              if (!r.ok || data.length < 500 || !body.includes('{')) process.exitCode = 1;
+            } catch(e) {
+              console.log(JSON.stringify({kind, error:String(e), cause:String(e.cause ?? '')}));
+              process.exitCode = 1;
+            }
+          }
+          JS
