@@ -81,12 +81,27 @@ export function Layout() {
       <Header />
       <main className={styles.main}>
         <div className={styles.content}>
-          {backendStatus.channel === 'offline' && independentMarketPage && (
-            <div data-testid="market-workstation-status" role="status" style={{fontSize:'12px',color:'var(--text-tertiary)',marginBottom:'8px'}}>
-              电脑未连接 · 研究功能与成果同步受限；行情状态以当前页面的来源及时间为准。
-            </div>
+          {backendStatus.channel === 'offline' && isNativeApp() && (
+            <details key={location.pathname} className={styles.mobileConnectionDetails} data-testid="mobile-connection-details">
+              <summary data-testid="market-workstation-status">
+                <span className={styles.connectionDot} aria-hidden="true" />
+                <span>电脑未连接 · {independentMarketPage ? '行情状态见页面' : '研究同步受限'}</span>
+                <span className={styles.connectionMore}>详情</span>
+              </summary>
+              <div className={styles.connectionDetailBody}>
+                <div>研究功能与成果同步受限；公共行情以各页面的实际来源及时间为准。</div>
+                <div>研究快照：{formatSnapshotTime(backendStatus.offlineSnapshotFetchedAt ?? undefined)}</div>
+                <div className={styles.offlineBannerActions}>
+                  <button type="button" className={styles.offlineBannerBtn} disabled={reconnecting}
+                    onClick={() => { setReconnecting(true); void resolveActiveBackendBase(true).finally(() => setReconnecting(false)); }}>
+                    {reconnecting ? '探测中...' : '重连主机'}
+                  </button>
+                  <button type="button" className={styles.offlineBannerBtn} onClick={() => navigate('/settings')}>配对设置</button>
+                </div>
+              </div>
+            </details>
           )}
-          {backendStatus.channel === 'offline' && !independentMarketPage && (
+          {backendStatus.channel === 'offline' && !isNativeApp() && (
             <div className={styles.offlineBanner} role="status">
               <div className={styles.offlineBannerText}>
                 <span>

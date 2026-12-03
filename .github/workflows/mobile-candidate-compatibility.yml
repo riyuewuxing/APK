@@ -1,8 +1,7 @@
 name: Mobile candidate legacy UI compatibility (unsigned)
+# Historical candidate gate at dbc7a34; retained for explicit audit only.
+# The reviewed main baseline advanced. Do not duplicate the current focused UI candidate run.
 on:
-  push:
-    branches: [sol/mobile-independent-market-20261203]
-    paths: ['.github/workflows/mobile-candidate-compatibility.yml','e2e/verify_playwright_mobile.mjs']
   workflow_dispatch:
 permissions:
   contents: read

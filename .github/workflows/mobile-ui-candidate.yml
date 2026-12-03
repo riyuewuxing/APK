@@ -1,0 +1,70 @@
+name: Mobile UI candidate verification (unsigned)
+on:
+  push:
+    branches: ['sol/mobile-independent-market-20261203']
+    paths: ['.github/workflows/mobile-ui-candidate.yml', 'e2e/verify_playwright_mobile.mjs']
+permissions:
+  contents: read
+jobs:
+  ui-playwright-e2e:
+    if: ${{ github.event.repository.visibility == 'public' && github.ref == 'refs/heads/sol/mobile-independent-market-20261203' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout sanitized frontend shell
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: "10.34.4"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          cache: "pnpm"
+          cache-dependency-path: "pnpm-lock.yaml"
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Build frontend dist
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Install Playwright Chromium in /tmp/pw
+        run: |
+          mkdir -p /tmp/pw
+          npm --prefix /tmp/pw install --no-save playwright
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Run mobile viewport full-route UI sweep
+        timeout-minutes: 2
+        run: |
+          mkdir -p e2e_artifacts_ui
+          python3 e2e/mock_server.py --host 127.0.0.1 --port 8502 --dist-dir "$PWD/dist" > e2e_artifacts_ui/mock_server.log 2>&1 &
+          MOCK_PID=$!
+          trap 'kill $MOCK_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8502/api/health >/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          PW_ROOT=/tmp/pw timeout --signal=TERM --kill-after=5s 100s node e2e/verify_playwright_mobile.mjs --base-url http://127.0.0.1:8502 --out-dir e2e_artifacts_ui
+
+      - name: Upload Playwright mobile screenshots & report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: touzizhuanjia-ui-verification
+          path: e2e_artifacts_ui/
+          if-no-files-found: warn
+          retention-days: 14
+

@@ -2,13 +2,18 @@
   "schema": "stage5_reviewed_public_projection_v1",
   "private_source_commit": "a4c88c4f37a5ddd1122f07c60fe843cc485ac153",
   "public_base_commit": "cbfe83070dd875d536a4f1cc085f50c67894040a",
-  "scope": "Mixed-source reviewed public read-only frontend projection: pairing cache isolation, evidence freshness, and explicit unreviewed comparison gaps. Mock comparison rows are synthetic; no private account or backend records, credentials or full private parity. Adds native OTA activation receipts/readiness, public UI integration and synthetic emulator assertion; no private backend parity. Four-dimensional comparison display contract and synthetic positive/negative UI tests only; no private comparison admission or account payload projected. Withdraws expired comparison summary along with matrix; synthetic freshness regression. Mobile same-scope single-flight health resolver, bounded timeout and synthetic pairing contention regressions; existing emulator assertions unchanged.; asset-specific metrics header distinguishes observations and conditional calculations. R08: bounded descriptive reference group UI projection; synthetic desktop/mobile browser test, no live account or AI data. R08 read-only cockpit and generic deferred research UI gate, synthetic tests only; no private AI implementation or account records. R08: pairing-bound display and explicit completed-read browser assertions. R09: reviewed pairing namespace and API transport hardening, synthetic tests; exact action commits and least privileges. R10: existing public transport projection includes late-authorization response regression, synthetic only. R12: generic buffered HTTP deadline through response body, cancellation and reset; synthetic tests only. R12: shared authorization generation, public observation panel, independent partial coverage and retained prediction display; public synthetic fixtures only. R13: independent observation-version binding and explicit route, same-response sandboxed report, synthetic fixtures only. R14: public browser observation-card chrome clearance and both horizontal table ends verified; no business source changes or private parity. Mobile-only reviewed public changes: cache persistence, pairing rechecks, synthetic UI checks. The historical private_source_commit remains a mixed-projection provenance anchor, not current private parity. This review does not authorize signing, release, or research admission. December 4 mobile regression: existing 44-path gate unchanged; supplemental mobile projection reviewed at pinned public commit in mobile_projection_manifest.json. Native synthetic pairing and cache fixture completed successfully. No claim of full private parity or permission to release.",
+  "scope": "Mixed-source reviewed public read-only frontend projection: pairing cache isolation, evidence freshness, and explicit unreviewed comparison gaps. Mock comparison rows are synthetic; no private account or backend records, credentials or full private parity. Adds native OTA activation receipts/readiness, public UI integration and synthetic emulator assertion; no private backend parity. Four-dimensional comparison display contract and synthetic positive/negative UI tests only; no private comparison admission or account payload projected. Withdraws expired comparison summary along with matrix; synthetic freshness regression. Mobile same-scope single-flight health resolver, bounded timeout and synthetic pairing contention regressions; existing emulator assertions unchanged.; asset-specific metrics header distinguishes observations and conditional calculations. R08: bounded descriptive reference group UI projection; synthetic desktop/mobile browser test, no live account or AI data. R08 read-only cockpit and generic deferred research UI gate, synthetic tests only; no private AI implementation or account records. R08: pairing-bound display and explicit completed-read browser assertions. R09: reviewed pairing namespace and API transport hardening, synthetic tests; exact action commits and least privileges. R10: existing public transport projection includes late-authorization response regression, synthetic only. R12: generic buffered HTTP deadline through response body, cancellation and reset; synthetic tests only. R12: shared authorization generation, public observation panel, independent partial coverage and retained prediction display; public synthetic fixtures only. R13: independent observation-version binding and explicit route, same-response sandboxed report, synthetic fixtures only. R14: public browser observation-card chrome clearance and both horizontal table ends verified; no business source changes or private parity. Mobile-only reviewed public changes: cache persistence, pairing rechecks, synthetic UI checks. The historical private_source_commit remains a mixed-projection provenance anchor, not current private parity. This review does not authorize signing, release, or research admission. December 4 mobile regression: existing 44-path gate unchanged; supplemental mobile projection reviewed at pinned public commit in mobile_projection_manifest.json. Native synthetic pairing and cache fixture completed successfully. No claim of full private parity or permission to release. December 4 bounded UI harness review: all 44 gate paths retained, two public-only harness hashes updated after exact delta review; no production source delta. Synthetic full route UI passed and native live CN aggregate-only report passed on identical production source. No release or full private parity authorization. Mobile disclosure UI review: compact neutral collapsed status and source details on native mobile only; underlying network, cache, source, timestamps and permissions unchanged; added synthetic UI regression coverage. Existing 44-path gate retained.",
   "files": [
     {
       "path": ".github/workflows/build-apk.yml",
-      "public_blob_sha": "5d2ed69b138e4f392a5ac8a55b8273bce906e7c1",
+      "public_blob_sha": "c897e20b2565ca2657d6334575bb88c8e1dcc5a6",
       "source_commit": null,
-      "projection_kind": "PUBLIC_ONLY"
+      "projection_kind": "REVIEWED_PUBLIC_UI_HARNESS_ONLY",
+      "prior_public_blob_sha": "5d2ed69b138e4f392a5ac8a55b8273bce906e7c1",
+      "prior_source_commit": null,
+      "prior_projection_kind": "PUBLIC_ONLY",
+      "reviewed_public_commit": "59e49d611a19e892c34d9baacbcf5fefcc5974d1",
+      "review_note": "Reviewed formal UI split into three independent two-minute steps, each script TERM at 100s/KILL after 5s, health check and mock cleanup. Existing signing, artifact, privacy and release admission conditions unchanged."
     },
     {
       "path": ".github/workflows/public-frontend-regression.yml",
@@ -30,14 +35,14 @@
     },
     {
       "path": "e2e/verify_playwright_mobile.mjs",
-      "public_blob_sha": "d858b7db03c0c31fd3f982d579e2e35c416b18f9",
+      "public_blob_sha": "469f09c0dfc8121826667cea7f7cc07405decb8c",
       "source_commit": null,
-      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
-      "prior_public_blob_sha": "165f69284bab765a1e2f1e633684903fe3f4e909",
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_PAIRING_DELTA",
+      "prior_public_blob_sha": "3831645d997106e8540638bfbfcf10550708ffe5",
       "prior_source_commit": null,
-      "prior_projection_kind": "PUBLIC_ONLY_SYNTHETIC_TEST",
-      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
-      "review_note": "Synthetic font and offline bundle UI assertions only; no real account inputs."
+      "prior_projection_kind": "REVIEWED_PUBLIC_UI_HARNESS_ONLY",
+      "reviewed_public_commit": "36ff8b3859aa4556b93dc060899f6c83bac6a54c",
+      "review_note": "Synthetic only: compact disclosures plus genuine fresh pairing import, retained secondary LAN candidate, protected response success/denial; prior checks retained."
     },
     {
       "path": "e2e/verify_r08_cockpit.mjs",
@@ -142,14 +147,14 @@
     },
     {
       "path": "src/pages/Settings/MobileSyncCard.tsx",
-      "public_blob_sha": "2fcee6baff4d10e3b2d3a33622a602cb70861e69",
+      "public_blob_sha": "3dbf8af1c5af42d9340aecf3835ca0c553400fd1",
       "source_commit": null,
-      "projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
-      "prior_public_blob_sha": "06ece9ebe1f4c2ccbfcb86e5029ca2d7f94dfd05",
-      "prior_source_commit": "3e749e0caa97f3d5276102696d02c337da2d58ae",
-      "prior_projection_kind": "REVIEWED_ADAPTED_SUBSET",
-      "reviewed_public_commit": "c323fd2ba537fa6d928ee90c621ce7e4c9b9c0d0",
-      "review_note": "Explicit paired research sync and separate public cache controls; no embedded account or provider credentials."
+      "projection_kind": "REVIEWED_PUBLIC_MOBILE_PAIRING_DELTA",
+      "prior_public_blob_sha": "2fcee6baff4d10e3b2d3a33622a602cb70861e69",
+      "prior_source_commit": null,
+      "prior_projection_kind": "REVIEWED_PUBLIC_MOBILE_DELTA",
+      "reviewed_public_commit": "36ff8b3859aa4556b93dc060899f6c83bac6a54c",
+      "review_note": "Only UI pairing: preserve secondary address on retest, explicit refresh for desktop pairing, validate protected non-cached response before success, report auth denial. No credentials or endpoint data."
     },
     {
       "path": "src/pages/Watchlist/WatchlistResearchDock.tsx",
@@ -331,5 +336,87 @@
     "full_private_parity": false,
     "release_authorized": false,
     "registered_provider_added": false
+  },
+  "mobile_ui_harness_review": {
+    "reviewed_public_commit": "59e49d611a19e892c34d9baacbcf5fefcc5974d1",
+    "base_public_commit": "1fe9d3cc529c99f7bc09cf35da816e025bfcde28",
+    "prior_manifest_blob": "aec316bf189469ebbe76e3434457bddb3aab4d43",
+    "changed_existing_gate_paths": [
+      ".github/workflows/build-apk.yml",
+      "e2e/verify_playwright_mobile.mjs"
+    ],
+    "prior_blobs": {
+      ".github/workflows/build-apk.yml": "5d2ed69b138e4f392a5ac8a55b8273bce906e7c1",
+      "e2e/verify_playwright_mobile.mjs": "d858b7db03c0c31fd3f982d579e2e35c416b18f9"
+    },
+    "ui_candidate_run": 47167372414,
+    "ui_candidate_commit": "f4a56f01d7168e5d745e612bed86590c646b8d25",
+    "ui_candidate_artifact": 15757162226,
+    "ui_candidate_artifact_sha256": "4d3f2b8313ad23b9d1c0978a90b7091e6f7b6573048cc34960dc84f0a8db3f65",
+    "native_live_run": 47167593702,
+    "native_live_candidate_commit": "faf1bb944d5af5f761496b139f66fdf6cfe74c45",
+    "native_live_artifact": 15755649275,
+    "production_code_changed": false,
+    "full_private_parity": false,
+    "release_authorized": false,
+    "registered_provider_added": false
+  },
+  "mobile_disclosure_review": {
+    "user_feedback": "Mobile offline/market source routine warnings occupy too much screen space",
+    "reviewed_public_commit": "098a26748716a3d410d6d2fa070bf761a600ed48",
+    "private_candidate_commit": "90b8bbdd10ecbe216e3ff19f966dad71e2503efb",
+    "prior_manifest_blob": "c58b141d77e5616d458d150dcf03f2a7d07b87af",
+    "public_private_ui_projection": [
+      {
+        "path": "src/components/layout/Layout.tsx",
+        "public_blob_sha": "08d2e4380c99aaf0006e1823e1977a359b85181c",
+        "private_path": "frontend/src/components/layout/Layout.tsx",
+        "private_blob_sha": "bbba409eeff531dc8087792a4f988cd089d9720d",
+        "changed_fragment_equal": true,
+        "whole_file_equal": false
+      },
+      {
+        "path": "src/components/layout/Layout.module.css",
+        "public_blob_sha": "2b04d9dad226e86e6f2646e9445aa1c5db93e82f",
+        "private_path": "frontend/src/components/layout/Layout.module.css",
+        "private_blob_sha": "00fb7fede99c85ef31d163b53ca9661844f8e3e7",
+        "changed_fragment_equal": true,
+        "whole_file_equal": false
+      },
+      {
+        "path": "src/pages/MarketsHub/MarketsHub.tsx",
+        "public_blob_sha": "65c325421a8a10a2cc20a47177a27298330bdda2",
+        "private_path": "frontend/src/pages/MarketsHub/MarketsHub.tsx",
+        "private_blob_sha": "8a9f0c47588fc119bf021403e392ce09d1a36e71",
+        "changed_fragment_equal": true,
+        "whole_file_equal": false
+      },
+      {
+        "path": "src/pages/MarketsHub/MarketsHub.module.css",
+        "public_blob_sha": "49cb36e29a47edfa02bc377901ec6d9c4f248075",
+        "private_path": "frontend/src/pages/MarketsHub/MarketsHub.module.css",
+        "private_blob_sha": "0125fbd9bcd11a0eadd93b7e8c652d9179a91994",
+        "changed_fragment_equal": true,
+        "whole_file_equal": false
+      }
+    ],
+    "candidate_ui_run": 47171778566,
+    "full_private_parity": false,
+    "release_authorized": false,
+    "registered_provider_added": false,
+    "private_base_commit": "016dd764090243e3ab271b7bfba7986506cd4076"
+  },
+  "mobile_pairing_review": {
+    "reviewed_public_commit": "36ff8b3859aa4556b93dc060899f6c83bac6a54c",
+    "private_candidate_commit": "90b8bbdd10ecbe216e3ff19f966dad71e2503efb",
+    "prior_manifest_blob": "6742a46a388f5de43dd7aadcd46f9e6556c0fb77",
+    "changed_existing_gate_paths": [
+      "e2e/verify_playwright_mobile.mjs",
+      "src/pages/Settings/MobileSyncCard.tsx"
+    ],
+    "candidate_ui_run": 47173605548,
+    "evidence_status": "pending",
+    "full_private_parity": false,
+    "release_authorized": false
   }
 }

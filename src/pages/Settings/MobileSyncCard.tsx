@@ -57,6 +57,9 @@ function formatChannelBadge(status: BackendStatusSnapshot): {
   tone: 'ok' | 'warn' | 'muted';
 } {
   const ms = status.lastLatencyMs;
+  if (/HTTP (401|403)|鉴权失败|令牌验证失败/.test(status.lastError ?? '')) {
+    return { label: '主机可达 · 配对鉴权未通过', tone: 'warn' };
+  }
   if (status.channel === 'lan') {
     return {
       label: `局域网直连已通${typeof ms === 'number' ? ` (${ms} ms)` : ''}`,
@@ -102,6 +105,7 @@ export function MobileSyncCard() {
   const [pairingInput, setPairingInput] = useState('');
   const [desktopPairing, setDesktopPairing] = useState<MobilePairingInfo | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [refreshingPairing, setRefreshingPairing] = useState(false);
 
   const [backendStatus, setBackendStatus] = useState<BackendStatusSnapshot>(() =>
     getBackendStatusSnapshot()
@@ -229,10 +233,27 @@ export function MobileSyncCard() {
   }, [native, handleCheckAppRelease, handleCheckManifest]);
 
   const handleSaveAndTest = useCallback(
-    async (nextOverride?: { lanUrl: string; remoteUrl: string; deviceToken: string }) => {
-      const saved = saveMobileConnectionConfig(
-        nextOverride ?? { lanUrl, remoteUrl, deviceToken }
-      );
+    async (nextOverride?: {
+      lanUrl: string; remoteUrl: string; deviceToken: string;
+      lanUrls?: string[]; remoteUrls?: string[];
+    }) => {
+      const currentCfg = getMobileConnectionConfig();
+      // A simple re-test must not discard alternate IPs from the imported code.
+      // A new code replaces the entire candidate list; an edited address replaces its own list.
+      const target = nextOverride
+        ? { ...nextOverride, lanUrls: nextOverride.lanUrls ?? [], remoteUrls: nextOverride.remoteUrls ?? [] }
+        : {
+            lanUrl, remoteUrl, deviceToken,
+            lanUrls: lanUrl.trim() === currentCfg.lanUrl ? currentCfg.lanUrls : [],
+            remoteUrls: remoteUrl.trim() === currentCfg.remoteUrl ? currentCfg.remoteUrls : [],
+          };
+      let saved;
+      try {
+        saved = saveMobileConnectionConfig(target);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : '连接地址格式无效');
+        return;
+      }
       setLanUrl(saved.lanUrl);
       setRemoteUrl(saved.remoteUrl);
       setDeviceToken(saved.deviceToken);
@@ -240,10 +261,16 @@ export function MobileSyncCard() {
       try {
         const resolved = await resolveActiveBackendBase(true);
         if (resolved.channel !== 'offline') {
+          // Health is public; confirm an authenticated, non-cached read before
+          // reporting successful pairing. "available: false" is a valid response.
+          const scope = getMobileCacheScope();
+          const release = await fetchLatestAppRelease();
+          if (scope !== getMobileCacheScope()) return;
+          if (typeof release.available !== 'boolean') throw new Error('主机配对验证响应无效');
+          setRemoteAppRelease(release);
           const picked = formatChannelBadge(getBackendStatusSnapshot()).label;
-          toast.success(picked);
+          toast.success(picked + ' · 配对验证通过');
           void handleCheckManifest(true);
-          void handleCheckAppRelease(true);
         } else if (hasConfiguredRemoteBackend(saved)) {
           toast.info('当前未能连通电脑主机，将自动展示本地离线快照');
         } else {
@@ -252,13 +279,13 @@ export function MobileSyncCard() {
       } catch (err) {
         // A pairing change may supersede the probe; do not announce old-host success.
         if (!(err instanceof Error && err.name === 'PairingChangedError')) {
-          toast.error('连接检测失败，请核对配置后重试');
+          toast.error(err instanceof Error && /401|403|授权|鉴权|令牌/.test(err.message) ? '配对令牌验证失败，请从电脑重新复制配对码' : '连接检测失败，请核对配置后重试');
         }
       } finally {
         setTestingConn(false);
       }
     },
-    [deviceToken, handleCheckAppRelease, handleCheckManifest, lanUrl, remoteUrl, toast]
+    [deviceToken, handleCheckManifest, lanUrl, remoteUrl, toast]
   );
 
   const handleParsePairing = () => {
@@ -278,6 +305,20 @@ export function MobileSyncCard() {
     setDeviceToken('');
     void resolveActiveBackendBase(true);
     toast.info('已清空手机端连接配对配置');
+  };
+
+  const handleRefreshDesktopPairing = async () => {
+    setRefreshingPairing(true);
+    try {
+      const info = await fetchMobilePairing(8502);
+      setDesktopPairing(info);
+      toast.success('已刷新电脑端配对码');
+    } catch {
+      setDesktopPairing(null);
+      toast.error('移动网关暂未就绪，请确认电脑端已启动后重试');
+    } finally {
+      setRefreshingPairing(false);
+    }
   };
 
   const handleCopyDesktopPairing = async () => {
@@ -458,9 +499,14 @@ export function MobileSyncCard() {
             </span>
           </div>
 
+          {!native && (
+            <Button size="sm" variant="secondary" icon={<RefreshCw size={14} />} disabled={refreshingPairing} onClick={() => void handleRefreshDesktopPairing()}>
+              {refreshingPairing ? '刷新中…' : '刷新配对码'}
+            </Button>
+          )}
           {!native && !desktopPairing && (
             <span className={styles.settingDesc}>
-              未检测到本机 <code>:8502</code> 移动网关。通过桌面客户端启动移动网关后，此处会自动生成手机端配对码；粘贴导入、双通道地址配置、1 秒热更新及 APK 应用内升级仅在手机 App 内展示。
+              未检测到本机移动网关。通过桌面客户端启动移动网关后，此处会自动生成手机端配对码；粘贴导入、双通道地址配置、1 秒热更新及 APK 应用内升级仅在手机 App 内展示。
             </span>
           )}
 
@@ -469,7 +515,7 @@ export function MobileSyncCard() {
               <div className={styles.settingInfo}>
                 <span className={styles.settingLabel}>电脑端配对凭证（局域网 / Tailscale）</span>
                 <span className={styles.settingDesc}>
-                  在 iQOO 13 App「设置 → 配对码」粘贴下方字符即可免手输连入 :8502 移动网关
+                  在手机 App「设置 → 配对码」粘贴下方字符即可连接 :{desktopPairing.mobile_port} 移动网关
                 </span>
               </div>
               <div className={styles.pairingMetaGrid}>
@@ -537,7 +583,7 @@ export function MobileSyncCard() {
               <div className={styles.mobileFormGrid}>
                 <div className={styles.mobileFieldGroup}>
                   <label className={styles.settingLabel} htmlFor="mobile-lan-url">
-                    局域网直连地址 (:8502)
+                    局域网直连地址（以配对码实际端口为准）
                   </label>
                   <input
                     id="mobile-lan-url"

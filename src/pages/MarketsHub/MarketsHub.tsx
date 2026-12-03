@@ -180,7 +180,14 @@ export function MarketsHub({ defaultView = 'heatmap' }: MarketsHubProps) {
       ) : (
         <>
           {outerData.warnings.length > 0 && (
-            <div className={styles.warnBanner} data-testid="outer-market-source" data-market={outerData.market} data-source={outerData.mobile_source ?? 'workstation'} data-stale={String(outerData.stale)} data-as-of={outerData.as_of_bj}>{outerData.warnings.join(' · ')}</div>
+            isNativeApp() ? (
+              <details key={market} className={styles.marketSourceDetails} data-testid="outer-market-source" data-market={outerData.market} data-source={outerData.mobile_source ?? 'workstation'} data-stale={String(outerData.stale)} data-as-of={outerData.as_of_bj}>
+                <summary>行情说明 · {outerData.stale ? '历史行情，非实时' : '来源、覆盖及延迟'} <span>详情</span></summary>
+                <div>{outerData.warnings.join(' · ')}</div>
+              </details>
+            ) : (
+              <div className={styles.warnBanner} data-testid="outer-market-source" data-market={outerData.market} data-source={outerData.mobile_source ?? 'workstation'} data-stale={String(outerData.stale)} data-as-of={outerData.as_of_bj}>{outerData.warnings.join(' · ')}</div>
+            )
           )}
           {view === 'heatmap' && (
             <MarketsHeatmapView

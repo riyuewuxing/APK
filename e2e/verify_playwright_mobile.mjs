@@ -77,6 +77,42 @@ function handleExternalQuoteRoute(route) {
   const u = new URL(reqUrl);
   const host = u.hostname.toLowerCase();
 
+  // Synthetic provider-format payloads for the independent mobile market route.
+  // Do not substitute the workstation /api/market/global endpoint.
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': '*' };
+  if (host === 'scanner.tradingview.com' && u.pathname === '/korea/scan') {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const data = Array.from({length: 12}, (_, i) => {
+      const code = i === 0 ? '005930' : String(990000 + i);
+      return {s: 'KRX:' + code, d: [code, i === 0 ? 'Samsung Electronics' : 'Synthetic KR ' + i, 10000 + i, i % 2 ? -1 : 2, 1000, 1e12 - i * 1e9, 'Electronic Technology', 'Semiconductors', '电子科技', '半导体', 'KRX', 'KRW', 1e8, 10, 'South Korea', 'stock', 9800, 200]};
+    });
+    return route.fulfill({status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({data})});
+  }
+  if (host === 'scanner.tradingview.com' && u.pathname === '/global/scan') {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const requested = route.request().postDataJSON()?.symbols?.tickers ?? [];
+    const data = requested.includes('KRX:005930') ? [{s: 'KRX:005930', d: ['005930', 'Samsung Electronics', 10000, 2, 1000, 1e12, 'Electronic Technology', 'Semiconductors', '电子科技', '半导体', 'KRX', 'KRW', 1e8, 10, 'South Korea', 'stock', 9800, 200]}] : [];
+    return route.fulfill({status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({data})});
+  }
+  if (host === 'query1.finance.yahoo.com' && u.pathname === '/v8/finance/chart/005930.KS') {
+    const intraday = !['1d', '1wk'].includes(u.searchParams.get('interval'));
+    const step = intraday ? 60 : u.searchParams.get('interval') === '1wk' ? 604800 : 86400;
+    const start = Date.parse('2026-11-13T00:00:00Z') / 1000;
+    const timestamp = Array.from({length: 30}, (_, i) => start - (29-i)*step);
+    const close = timestamp.map((_, i) => 9800+i*5);
+    const result = [{meta: {symbol: '005930.KS', currency: 'KRW', exchangeTimezoneName: 'Asia/Seoul', chartPreviousClose: 9800}, timestamp, indicators: {quote: [{open: close.map(v=>v-2), high: close.map(v=>v+10), low: close.map(v=>v-10), close, volume: close.map(()=>1000)}]}}];
+    return route.fulfill({status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({chart: {result, error: null}})});
+  }
+  if (host === 'money.finance.sina.com.cn' && u.pathname === '/q/view/newFLJK.php') {
+    const kind = u.searchParams.get('param') === 'class' ? 'class' : 'industry';
+    const prefix = kind === 'class' ? 'gn_' : 'hangye_';
+    const rows = Object.fromEntries(Array.from({length: 12}, (_, i) => {
+      const code = prefix + 'fixture' + i;
+      return [code, [code, '合成板块' + i, 5, 20, 0.2, i % 2 ? -1 : 2, 10000, 100000000 - i * 1000000, 'sh600900', 1, 0.2, 20, '合成个股'].join(',')];
+    }));
+    return route.fulfill({status: 200, headers: cors, contentType: 'text/plain; charset=utf-8', body: 'var S_Finance_bankuai_' + kind + ' = ' + JSON.stringify(rows) + ';'});
+  }
+
   if (host === 'qt.gtimg.cn') {
     return route.fulfill({
       status: 200,
@@ -311,6 +347,8 @@ async function main() {
     headless: true,
     ...(executablePath ? { executablePath } : {}),
   });
+  let diagnosticPage;
+  try {
   const context = await browser.newContext({
     viewport: { width: 412, height: 915 },
     deviceScaleFactor: 2.5,
@@ -369,8 +407,15 @@ async function main() {
   },
   { baseUrl: args.baseUrl, token: initialDeviceToken });
 
+  const marketFixtureAudit = {krScannerPosts: 0, krWorkstationReads: 0, cnBoardReads: 0, krQuotePosts: 0, krChartReads: 0, globalStockWorkstationReads: 0};
   await context.route('**/*', (route) => {
     const u = new URL(route.request().url());
+    if (u.hostname === 'scanner.tradingview.com' && u.pathname === '/korea/scan' && route.request().method() === 'POST') marketFixtureAudit.krScannerPosts++;
+    if (u.hostname === 'money.finance.sina.com.cn' && u.pathname === '/q/view/newFLJK.php') marketFixtureAudit.cnBoardReads++;
+    if (u.hostname === 'scanner.tradingview.com' && u.pathname === '/global/scan' && route.request().method() === 'POST' && (route.request().postDataJSON()?.symbols?.tickers ?? []).includes('KRX:005930')) marketFixtureAudit.krQuotePosts++;
+    if (u.hostname === 'query1.finance.yahoo.com' && u.pathname === '/v8/finance/chart/005930.KS') marketFixtureAudit.krChartReads++;
+    if (['/api/market/global/quotes', '/api/market/global/chart'].includes(u.pathname)) marketFixtureAudit.globalStockWorkstationReads++;
+    if (u.pathname === '/api/market/global/overview' && u.searchParams.get('market') === 'kr') marketFixtureAudit.krWorkstationReads++;
     if (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '::1') {
       return route.continue();
     }
@@ -378,6 +423,7 @@ async function main() {
   });
 
   const page = await context.newPage();
+  diagnosticPage = page;
   const pageErrors = [];
   const consoleErrors = [];
   const expectedHistoryUnavailable = [];
@@ -506,6 +552,10 @@ async function main() {
   await page.locator('[data-testid="markets-selector-kr"]').click();
   await page.locator('[data-testid="markets-view-rankings"]').click();
   await page.getByText('三星电子').first().waitFor({ state: 'visible', timeout: 8000 });
+  if (marketFixtureAudit.krScannerPosts < 2 || marketFixtureAudit.krWorkstationReads !== 0) {
+    throw Error('KR independent route fixture failed: ' + JSON.stringify(marketFixtureAudit));
+  }
+  console.log('SYNTHETIC_INDEPENDENT_MARKET_ROUTE', JSON.stringify(marketFixtureAudit));
   await visit('/markets', '06_markets_kr.png');
   await page.locator('[data-testid="markets-selector-cn"]').click();
 
@@ -655,6 +705,10 @@ async function main() {
   await page.goto(`${args.baseUrl}/s/kr005930`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[aria-label="移动端主导航"]', { timeout: 15000 });
   await page.getByText('全球个股信息').waitFor({ state: 'visible', timeout: 8000 });
+  await page.getByText('Samsung Electronics', {exact: true}).first().waitFor({state: 'visible', timeout: 8000});
+  await page.waitForFunction(() => [...document.querySelectorAll('canvas')].some(c => c.width > 0 && c.height > 0), {timeout: 8000});
+  if (marketFixtureAudit.krQuotePosts < 1 || marketFixtureAudit.krChartReads < 1 || marketFixtureAudit.globalStockWorkstationReads !== 0) throw Error('KR independent stock fixture failed: ' + JSON.stringify(marketFixtureAudit));
+  console.log('SYNTHETIC_INDEPENDENT_STOCK_ROUTE', JSON.stringify(marketFixtureAudit));
   await visit('/s/kr005930', '11b_stock_kr.png');
 
   await clickMoreDrawerItem(page, '设置与简报');
@@ -709,7 +763,7 @@ async function main() {
   const pairingJson = await pairingResp.json();
   await page.locator('#mobile-pairing-input').fill(pairingJson.pairing_code);
   await page.getByRole('button', { name: '导入并连接' }).click();
-  const toastLoc = page.locator('[data-testid="toast-item"]').first();
+  const toastLoc = page.locator('[data-testid="toast-item"]').filter({hasText:'配对验证通过'}).first();
   await toastLoc.waitFor({ state: 'visible', timeout: 8000 });
   await page.waitForTimeout(250);
   const toastBox = await toastLoc.boundingBox();
@@ -729,6 +783,92 @@ async function main() {
     toastSafeOk,
   });
 
+  // A clean unpaired Android context must preserve access to ordinary market pages
+  // without showing a full-page connection warning. No workstation data is fetched.
+  const isolated = await browser.newContext({viewport: {width: 412, height: 915}, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN'});
+  await isolated.addInitScript(() => {
+    window.CapacitorCustomPlatform = {name:'android'};
+    localStorage.setItem('tz.mobile.connection.v1', JSON.stringify({lanUrl:'',remoteUrl:'',deviceToken:'',autoWebBundleSync:false}));
+    localStorage.setItem('tz.active.global.market.v1','kr');
+  });
+  await isolated.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.origin === new URL(args.baseUrl).origin) return route.continue();
+    return handleExternalQuoteRoute(route);
+  });
+  const isolatedPage = await isolated.newPage();
+  diagnosticPage = isolatedPage;
+  const disclosureCheck = {watchlist:false, market:false, source:false, actions:false};
+  await isolatedPage.goto(args.baseUrl + '/watchlist', {waitUntil:'domcontentloaded'});
+  const conn = isolatedPage.getByTestId('mobile-connection-details');
+  await conn.waitFor({state:'visible',timeout:8000});
+  const compact = async locator => locator.evaluate(el => !el.open && el.getBoundingClientRect().height <= 36 && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)');
+  if (!await compact(conn)) throw Error('offline connection notice is not compact and neutral');
+  disclosureCheck.watchlist = true;
+  await isolatedPage.screenshot({path:path.join(outDir,'19_watchlist_connection_compact.png')});
+  await conn.locator('summary').click();
+  await conn.getByRole('button',{name:'重连主机'}).waitFor({state:'visible',timeout:5000});
+  await conn.getByRole('button',{name:'配对设置'}).waitFor({state:'visible',timeout:5000});
+  await conn.getByText('研究快照：',{exact:false}).waitFor({state:'visible',timeout:5000});
+  disclosureCheck.actions = true;
+  await conn.locator('summary').click();
+  await isolatedPage.goto(args.baseUrl + '/markets',{waitUntil:'domcontentloaded'});
+  await isolatedPage.getByTestId('markets-selector-kr').click();
+  const source = isolatedPage.getByTestId('outer-market-source');
+  await source.waitFor({state:'visible',timeout:8000});
+  if (!await compact(conn) || !await compact(source)) throw Error('mobile market disclosures are not compact');
+  disclosureCheck.market = true;
+  await isolatedPage.screenshot({path:path.join(outDir,'20_market_source_compact.png')});
+  await source.locator('summary').click();
+  const sourceInfo = await source.locator('div').innerText();
+  if (!(await source.locator('div').isVisible()) || !sourceInfo.trim()) throw Error('source disclosure missing');
+  disclosureCheck.source = true;
+  await isolatedPage.screenshot({path:path.join(outDir,'21_market_source_expanded.png')});
+  console.log('COMPACT_DISCLOSURE_REPORT',JSON.stringify(disclosureCheck));
+
+  // Fresh import, secondary-address retention, and a protected endpoint denial:
+  // a reachable /api/health must never count as successful pairing.
+  let permitPairing = true, protectedReads = 0, deniedReads = 0;
+  await isolatedPage.route('**/api/mobile/app-release/latest', route => {
+    const valid = route.request().headers()['authorization'] === 'Bearer ' + pairingJson.device_token;
+    if (!valid || !permitPairing) {
+      deniedReads++;
+      return route.fulfill({status:401,json:{detail:'Synthetic authorization denied'}});
+    }
+    protectedReads++;
+    return route.fulfill({status:200,json:{available:false,reason:'synthetic_no_apk'}});
+  });
+  await isolatedPage.goto(args.baseUrl + '/settings',{waitUntil:'domcontentloaded'});
+  await isolatedPage.locator('[data-testid="settings-segment-tabs"]').getByText('手机直连与OTA').click();
+  const testLan = pairingJson.lan_url;
+  const secondaryLan = 'http://127.0.0.1:1';
+  await isolatedPage.locator('#mobile-pairing-input').fill(JSON.stringify({v:1,lan_url:testLan,lan_urls:[testLan,secondaryLan],remote_url:'',device_token:pairingJson.device_token}));
+  await isolatedPage.getByRole('button',{name:'导入并连接'}).click();
+  await isolatedPage.waitForFunction(({base,secondary}) => {
+    const cfg = JSON.parse(localStorage.getItem('tz.mobile.connection.v1') || '{}');
+    return cfg.lanUrl === base && cfg.lanUrls?.includes(secondary);
+  },{base:testLan,secondary:secondaryLan},{timeout:8000});
+  // Import rotates the provider's pairing scope and remounts Settings. Verify
+  // the authenticated read in the new instance before testing explicit retest.
+  const retest = isolatedPage.getByRole('button',{name:'保存并重测双通道'});
+  await retest.waitFor({state:'visible',timeout:8000});
+  await isolatedPage.waitForFunction(() => document.querySelector('[aria-label="移动端主导航"]') !== null,undefined,{timeout:5000});
+  await retest.click();
+  const verifiedToast = isolatedPage.locator('[data-testid="toast-item"]').filter({hasText:'配对验证通过'});
+  await verifiedToast.first().waitFor({state:'visible',timeout:8000});
+  const alternateRetained = await isolatedPage.evaluate(secondary => JSON.parse(localStorage.getItem('tz.mobile.connection.v1') || '{}').lanUrls?.includes(secondary) === true,secondaryLan);
+  if (!alternateRetained || protectedReads < 1) throw Error('Imported alternate endpoint or protected read missing');
+  // Wait only for the old success toast to disappear; then force a genuine denial.
+  await verifiedToast.first().waitFor({state:'hidden',timeout:6000});
+  permitPairing = false;
+  await retest.click();
+  await isolatedPage.locator('[data-testid="toast-item"]').filter({hasText:'配对令牌验证失败'}).first().waitFor({state:'visible',timeout:8000});
+  if (await verifiedToast.count() || deniedReads < 1) throw Error('Health-only pairing false success');
+  const pairingAuthCheck = {passed:true,alternateRetained,protectedReads,deniedReads};
+  console.log('MOBILE_PAIRING_AUTH_REPORT',JSON.stringify(pairingAuthCheck));
+  await isolated.close();
+  diagnosticPage = page;
+
   const report = {
     passed:
       pageErrors.length === 0 &&
@@ -742,6 +882,8 @@ async function main() {
       toastSafeOk &&
       fontScaleCheck.passed &&
       offlineSyncCheck.passed &&
+      Object.values(disclosureCheck).every(Boolean) &&
+      pairingAuthCheck.passed &&
       screenshots.length >= 13,
     pageErrors,
     consoleErrors,
@@ -755,14 +897,26 @@ async function main() {
     fontScaleCheck,
     offlineSyncCheck,
     screenshots,
+    marketFixtureAudit,
+    disclosureCheck,
+    pairingAuthCheck,
   };
 
   fs.writeFileSync(path.join(outDir, 'ui_report.json'), JSON.stringify(report, null, 2), 'utf-8');
   console.log(JSON.stringify(report, null, 2));
 
-  await browser.close();
   if (!report.passed) {
     process.exitCode = 1;
+  }
+  } catch (error) {
+    const evidence = { passed: false, failure: String(error), url: diagnosticPage?.url() ?? null };
+    fs.writeFileSync(path.join(outDir, 'ui_failure.json'), JSON.stringify(evidence, null, 2));
+    if (diagnosticPage && !diagnosticPage.isClosed()) {
+      await diagnosticPage.screenshot({path: path.join(outDir, 'ui_failure.png'), timeout: 5000}).catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    await browser.close();
   }
 }
 
