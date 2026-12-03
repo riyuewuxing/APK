@@ -380,3 +380,27 @@
     height: 440px;
   }
 }
+
+/* Keep source disclosures available without taking over the mobile viewport. */
+.marketSourceDetails {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.marketSourceDetails > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  min-height: 28px;
+}
+.marketSourceDetails > summary::-webkit-details-marker { display: none; }
+.marketSourceDetails > summary span { color: var(--text-tertiary); font-size: 11px; }
+.marketSourceDetails > div {
+  padding: 8px 10px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+}
