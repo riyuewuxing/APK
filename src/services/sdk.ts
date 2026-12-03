@@ -31,6 +31,7 @@ import { detectAssetMarket, normalizeStockCode } from '@/utils/format';
 import { apiFetch, shouldUseRemoteDualChannel } from './apiClient';
 import { isNativeApp } from '@/platform/runtime';
 import { isIndependentBoardRead, loadMobileMarketRows } from './mobileMarketRouting';
+import { fetchSinaBoardList, fetchSinaBoardConstituents, isSinaBoardCode } from './sinaBoardMarket';
 
 export type SearchEntityType = 'stock' | 'industry' | 'concept' | 'unsupported';
 
@@ -488,7 +489,7 @@ export async function getIndustryList() {
   const key = getCacheKey('getIndustryList');
   return withCache(key, DEFAULT_TTL.boardList, async () =>
     fetchBackendMarketItems<IndustryBoard[]>('/api/market/boards/industry', async () =>
-      (await sdk.board.industry.list()).map(normalizeBoardUnits)
+      isNativeApp() ? fetchSinaBoardList('industry') : (await sdk.board.industry.list()).map(normalizeBoardUnits)
     )
   );
 }
@@ -500,7 +501,7 @@ export async function getConceptList() {
   const key = getCacheKey('getConceptList');
   return withCache(key, DEFAULT_TTL.boardList, async () =>
     fetchBackendMarketItems<ConceptBoard[]>('/api/market/boards/concept', async () =>
-      (await sdk.board.concept.list()).map(normalizeBoardUnits)
+      isNativeApp() ? fetchSinaBoardList('concept') : (await sdk.board.concept.list()).map(normalizeBoardUnits)
     )
   );
 }
@@ -514,7 +515,7 @@ export async function getIndustryConstituents(symbol: string) {
   return withCache(key, DEFAULT_TTL.constituents, async () =>
     fetchBackendMarketItems<IndustryBoardConstituent[]>(
       `/api/market/boards/industry/${encodeURIComponent(normalized)}/constituents`,
-      async () => (await sdk.board.industry.constituents(normalized)).map(normalizeConstituentUnits)
+      async () => isNativeApp() && isSinaBoardCode(normalized) ? fetchSinaBoardConstituents(normalized) : (await sdk.board.industry.constituents(normalized)).map(normalizeConstituentUnits)
     )
   );
 }
@@ -528,7 +529,7 @@ export async function getConceptConstituents(symbol: string) {
   return withCache(key, DEFAULT_TTL.constituents, async () =>
     fetchBackendMarketItems<ConceptBoardConstituent[]>(
       `/api/market/boards/concept/${encodeURIComponent(normalized)}/constituents`,
-      async () => (await sdk.board.concept.constituents(normalized)).map(normalizeConstituentUnits)
+      async () => isNativeApp() && isSinaBoardCode(normalized) ? fetchSinaBoardConstituents(normalized) : (await sdk.board.concept.constituents(normalized)).map(normalizeConstituentUnits)
     )
   );
 }
