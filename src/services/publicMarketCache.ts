@@ -1,13 +1,14 @@
 import { clearIndependentBoardSnapshots } from './mobileMarketRouting';
 import { clearIndependentGlobalSnapshots } from './independentGlobalMarket';
 import { getStockDisplayCacheStats, clearStockDisplayCache } from './stockDisplaySnapshot';
+import { boardDisplayCacheStats, clearBoardDisplayCache } from './boardDisplaySnapshot';
 
 const keys = [
   'public-market-v1:/api/market/boards/industry',
   'public-market-v1:/api/market/boards/concept',
   ...['hk','us','jp','kr','eu'].map(m => 'independent-global-v1:' + m),
 ];
-export function getPublicMarketCacheStats(): { count:number; approximateBytes:number; oldest:number|null; newest:number|null; quarantinedCount:number; stockCount:number; stockBytes:number } {
+export function getPublicMarketCacheStats(): { count:number; approximateBytes:number; oldest:number|null; newest:number|null; quarantinedCount:number; stockCount:number; stockBytes:number; boardDetailCount:number; boardDetailBytes:number } {
   let count=0, quarantinedCount=0, approximateBytes=0, oldest:number|null=null, newest:number|null=null;
   try {
     for(const key of keys){
@@ -27,10 +28,12 @@ export function getPublicMarketCacheStats(): { count:number; approximateBytes:nu
     }
   }catch{/* storage unavailable */}
   const stock=getStockDisplayCacheStats();
-  return {count,approximateBytes,oldest,newest,quarantinedCount,stockCount:stock.count,stockBytes:stock.approximateBytes};
+  const boards=boardDisplayCacheStats();
+  return {count,approximateBytes,oldest,newest,quarantinedCount,stockCount:stock.count,stockBytes:stock.approximateBytes,boardDetailCount:boards.count,boardDetailBytes:boards.bytes};
 }
 export function clearPublicMarketSnapshots(): void {
   clearIndependentBoardSnapshots();
   clearIndependentGlobalSnapshots();
   clearStockDisplayCache();
+  clearBoardDisplayCache();
 }
