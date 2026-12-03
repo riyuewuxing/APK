@@ -8,6 +8,7 @@ import { motion } from 'framer-motion';
 import { RefreshCw, Palette, BarChart2, Info, Sparkles, Check } from 'lucide-react';
 import { BorderBeam, Card, NumberField, triggerClickRipple } from '@/components/common';
 import { useAppSettings } from '@/contexts';
+import { FONT_SCALE_PRESETS } from '@/components/common/fontScalePresets';
 import { useTheme } from '@/hooks';
 import type { DensityLevel, MotionLevel, RadiusMode } from '@/themes/presets';
 import { MobileSyncCard } from './MobileSyncCard';
@@ -59,7 +60,7 @@ export function Settings() {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { settings, updateSettings } = useAppSettings();
+  const { settings, updateSettings, setGlobalFontScale, resetFontScales } = useAppSettings();
   const {
     preset,
     motionLevel,
@@ -162,6 +163,21 @@ export function Settings() {
                 <h3>外观主题与动效系统</h3>
               </div>
               <div className={styles.sectionContent}>
+                <div className={styles.settingItem}>
+                  <div className={styles.settingInfo}>
+                    <span className={styles.settingLabel}>全局字号（{Math.round(settings.fontScale.global * 100)}%）</span>
+                    <span className={styles.settingDesc}>调节页面与图表字号；顶栏字号控件支持各模块独立倍率。</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {FONT_SCALE_PRESETS.map(p => (
+                      <button type="button" key={p.label} className={styles.modeBtn}
+                        aria-pressed={Math.abs(settings.fontScale.global - p.value) < 0.01}
+                        onClick={() => setGlobalFontScale(p.value)}>{p.label} {Math.round(p.value * 100)}%</button>
+                    ))}
+                    <button type="button" className={styles.modeBtn} onClick={resetFontScales}>还原 100%</button>
+                  </div>
+                </div>
+
                 <div className={styles.presetGrid}>
                   {availablePresets.map((item) => {
                     const isSelected = item.id === preset;

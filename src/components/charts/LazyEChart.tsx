@@ -1,8 +1,9 @@
-import { lazy, Suspense, useMemo } from 'react';
+import { lazy, Suspense, useContext, useMemo } from 'react';
 import type { EChartsReactProps } from 'echarts-for-react';
 import { Loading } from '@/components/common';
+import { AppSettingsContext } from '@/contexts/appSettingsContext';
 import { isMobileViewport, isNativeApp } from '@/platform/runtime';
-import { constrainChartTooltips } from './chartOptionEnhance';
+import { scaleChartOptionFonts, constrainChartTooltips } from './chartOptionEnhance';
 
 type LazyEChartProps = Omit<EChartsReactProps, 'echarts'>;
 
@@ -26,11 +27,20 @@ const ReactECharts = lazy(async () => {
 });
 
 export function LazyEChart(props: LazyEChartProps) {
+  const settingsCtx = useContext(AppSettingsContext);
+  const globalScale = settingsCtx?.settings.fontScale?.global ?? 1;
   const mobileOrNative = isNativeApp() || isMobileViewport();
-  const option = useMemo(() => constrainChartTooltips(props.option, mobileOrNative), [props.option, mobileOrNative]);
+  const scaledOption = useMemo(
+    () =>
+      constrainChartTooltips(
+        scaleChartOptionFonts(props.option, globalScale),
+        mobileOrNative,
+      ),
+    [props.option, globalScale, mobileOrNative],
+  );
   return (
     <Suspense fallback={<Loading size="md" />}>
-      <ReactECharts {...props} option={option} />
+      <ReactECharts {...props} option={scaledOption} />
     </Suspense>
   );
 }

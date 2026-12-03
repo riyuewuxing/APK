@@ -1,0 +1,257 @@
+.inlineControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.compact {
+  padding: 1px 3px;
+}
+
+.inlineLabel {
+  padding: 0 4px;
+  font-size: var(--font-size-2xs);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.stepBtn,
+.pctBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-2xs);
+  font-weight: 600;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.stepBtn:hover:not(:disabled),
+.pctBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent);
+}
+
+.stepBtn:disabled,
+.pctBtn:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.pctBtnCustom {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.popoverRoot {
+  position: relative;
+}
+
+.triggerBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--transition-fast);
+}
+
+.triggerBtn:hover,
+.triggerBtnActive {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  background: var(--bg-tertiary);
+}
+
+.triggerBadge {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  opacity: 0.88;
+}
+
+@media (max-width: 960px) {
+  .triggerLabel,
+  .triggerBadge {
+    display: none;
+  }
+  .triggerBtn {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .triggerBtn {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+.popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1200;
+  width: min(360px, 92vw);
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-strong, var(--border-primary));
+  border-radius: var(--radius-card);
+  background: var(--bg-popover);
+  backdrop-filter: var(--popover-blur);
+  -webkit-backdrop-filter: var(--popover-blur);
+  box-shadow: var(--shadow-popover, var(--shadow-lg));
+  color: var(--text-primary);
+}
+
+.popoverHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-primary);
+}
+
+.popoverHeader > div {
+  display: grid;
+  gap: 2px;
+}
+
+.popoverHeader strong {
+  font-size: var(--font-size-sm);
+}
+
+.popoverHeader small {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-2xs);
+}
+
+.resetAllBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+  cursor: pointer;
+}
+
+.resetAllBtn:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.resetAllBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.section {
+  display: grid;
+  gap: 8px;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+
+.sectionHead strong {
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+}
+
+.sectionHead small {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-2xs);
+}
+
+.presetGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.presetBtn {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 4px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+  cursor: pointer;
+}
+
+.presetBtn small {
+  font-family: var(--font-mono);
+  opacity: 0.8;
+}
+
+.presetBtn:hover,
+.presetBtnActive {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--bg-elevated));
+}
+
+.sliderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sliderRow input[type='range'] {
+  flex: 1;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.scopeList {
+  display: grid;
+  gap: 6px;
+}
+
+.scopeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scopeName {
+  font-size: var(--font-size-xs);
+  color: var(--text-primary);
+}

@@ -18,6 +18,8 @@ import {
 import { MobileNativeBridge } from '@/platform/nativeBridge';
 import { isNativeApp } from '@/platform/runtime';
 import { useTheme } from '@/hooks';
+import { useFontScope } from '@/contexts';
+import { pageFontScope } from '@/components/common/fontScaleRoutes';
 import { getThemePresetSpec } from '@/themes/presets';
 import styles from './Layout.module.css';
 
@@ -39,6 +41,7 @@ function formatSnapshotTime(iso?: string): string {
 
 export function Layout() {
   const location = useLocation();
+  const pageScope = useFontScope(pageFontScope(location.pathname));
   const navigate = useNavigate();
   // 公共市场页面由各自的实际行情状态说明是否联网；电脑离线不是行情故障。
   const independentMarketPage = isNativeApp() && (['/markets', '/heatmap', '/rankings', '/boards'].includes(location.pathname) || /^\/s\/[^/]+$/.test(location.pathname) || /^\/boards\/(?:industry|concept)\/[^/]+$/.test(location.pathname));
@@ -117,7 +120,7 @@ export function Layout() {
             </div>
           )}
           {/* key 按路径复位：某页渲染崩溃后导航到其他页可自动恢复；轻量淡入微位移不驻留 transform */}
-          <div key={location.pathname} className={styles.pageTransition}>
+          <div key={location.pathname} className={styles.pageTransition} {...pageScope.scopeProps}>
             <ErrorBoundary key={location.pathname}>
               <Outlet />
             </ErrorBoundary>

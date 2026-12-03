@@ -1,3 +1,4 @@
+import { useFontScope } from '@/contexts';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -52,6 +53,7 @@ function isRouteMatch(pathname: string, targetPath: string): boolean {
 }
 
 export function MobileTabBar() {
+  const fontScope = useFontScope('chrome');
   const location = useLocation();
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -80,6 +82,7 @@ export function MobileTabBar() {
           >
             <motion.div
               className={styles.drawerSheet}
+              {...fontScope.scopeProps}
               role="dialog"
               aria-label="更多功能导航"
               initial={{ y: '100%' }}
@@ -124,7 +127,7 @@ export function MobileTabBar() {
         )}
       </AnimatePresence>
 
-      <nav className={styles.tabBar} aria-label="移动端主导航">
+      <nav className={styles.tabBar} aria-label="移动端主导航" {...fontScope.scopeProps}>
         {primaryTabs.map((tab) => {
           const active = isRouteMatch(location.pathname, tab.path);
           const tabActive = active && !moreOpen;

@@ -1,3 +1,4 @@
+import { useFontScope } from '@/contexts';
 /**
  * 侧边栏导航组件（3 分组 + 1 底部，共 8 项）
  */
@@ -80,6 +81,7 @@ function isNavItemActive(pathname: string, targetPath: string): boolean {
 }
 
 export function Sidebar() {
+  const fontScope = useFontScope('chrome');
   const location = useLocation();
   const [collapsed, setCollapsed] = useState<boolean>(getSidebarCollapsed);
 
@@ -124,7 +126,7 @@ export function Sidebar() {
   };
 
   return (
-    <aside className={styles.sidebar}>
+    <aside className={styles.sidebar} {...fontScope.scopeProps}>
       <div className={styles.logo}>
         <Logo size={collapsed ? 28 : 36} />
         <span className={styles.logoText}>全球投资终端</span>

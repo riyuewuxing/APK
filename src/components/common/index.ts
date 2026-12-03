@@ -13,6 +13,7 @@ export { useToast } from './useToast';
 export { Logo } from './Logo';
 export { MarketSelectorBar } from './MarketSelectorBar';
 export { ThemeSwitcher } from './ThemeSwitcher';
+export { FontScaleControl, GlobalFontControl } from './FontScaleControl';
 export { ThemeBackdrop } from './ThemeBackdrop';
 export { AnimatedNumber } from './AnimatedNumber';
 export { BorderBeam } from './BorderBeam';

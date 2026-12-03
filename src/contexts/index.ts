@@ -9,4 +9,4 @@ export type { Theme, ThemeContextValue, ThemeTransitionOrigin } from './themeTyp
 export { AppSettingsProvider } from './AppSettingsProvider';
 export { BoardDataProvider } from './BoardDataContext';
 export { useBoardData } from './useBoardData';
-export { useAppSettings } from './useAppSettings';
+export { useAppSettings, useFontScope } from './useAppSettings';

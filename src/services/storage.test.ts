@@ -122,3 +122,15 @@ describe('seedPortfolioWatchlistIfNeeded & syncPortfolioHoldingsToWatchlist', ()
     expect(second.added).toBe(0);
   });
 });
+
+describe('font scale migration', () => {
+  it('adds defaults to older mobile settings', () => {
+    localStorage.setItem('app.settings', JSON.stringify({ colorMode: 'green-rise' }));
+    expect(getSettings().fontScale).toEqual({ global: 1, scopes: {} });
+    expect(getSettings().colorMode).toBe('green-rise');
+  });
+  it('bounds valid scopes, rejects invalid scope names and nonnumeric values', () => {
+    localStorage.setItem('app.settings', JSON.stringify({ fontScale: { global: 99, scopes: { markets: 0.2, detail: 1.35, bad: 1.5, chrome: '1.3' } } }));
+    expect(getSettings().fontScale).toEqual({ global: 1.6, scopes: { markets: 0.85, detail: 1.35 } });
+  });
+});

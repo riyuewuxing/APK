@@ -29,7 +29,8 @@ import {
   clearSearchHistory,
 } from '@/services/storage';
 import { watchlistActions } from '@/services/watchlistStore';
-import { ThemeSwitcher, useToast } from '@/components/common';
+import { GlobalFontControl, ThemeSwitcher, useToast } from '@/components/common';
+import { useFontScope } from '@/contexts';
 import { CommandPalette } from './CommandPalette';
 import { useIsInWatchlist, useTheme } from '@/hooks';
 import type { SearchHistoryItem } from '@/types';
@@ -81,6 +82,7 @@ export function Header() {
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToast();
+  const chromeFontScope = useFontScope('chrome');
   const { theme, toggleTheme } = useTheme();
   const [keyword, setKeyword] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -373,7 +375,7 @@ export function Header() {
   const dropdownClosing = dropdownRendered && !showDropdown;
 
   return (
-    <header className={styles.header}>
+    <header className={styles.header} {...chromeFontScope.scopeProps}>
       <div className={styles.searchContainer} ref={containerRef}>
         <div className={styles.searchInputWrapper}>
           <Search size={16} className={styles.searchIcon} />
@@ -534,6 +536,7 @@ export function Header() {
 
       <div className={styles.right}>
         <ThemeSwitcher />
+        <GlobalFontControl />
         <button
           type="button"
           className={styles.themeBtn}

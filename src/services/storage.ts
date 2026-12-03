@@ -7,10 +7,41 @@ import type {
   WatchlistGroup,
   AlertRule,
   AppSettings,
+  FontScaleConfig,
+  FontScaleScope,
   SearchHistoryItem,
   ColumnConfig,
 } from '@/types';
 import { normalizeStockCode } from '@/utils/format';
+
+export const FONT_SCALE_MIN = 0.85;
+export const FONT_SCALE_MAX = 1.6;
+const VALID_FONT_SCOPES: ReadonlySet<FontScaleScope> = new Set([
+  'ai', 'expert', 'watchlist', 'detail', 'markets', 'portfolio', 'chrome',
+]);
+
+export function clampFontScale(value: unknown, fallback = 1): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  const clamped = Math.max(FONT_SCALE_MIN, Math.min(FONT_SCALE_MAX, value));
+  return Math.round(clamped * 100) / 100;
+}
+
+export function sanitizeFontScale(raw: unknown): FontScaleConfig {
+  if (!isPlainObject(raw)) return { global: 1, scopes: {} };
+  const global = clampFontScale(raw.global, 1);
+  const scopes: Partial<Record<FontScaleScope, number>> = {};
+  if (isPlainObject(raw.scopes)) {
+    for (const [key, val] of Object.entries(raw.scopes)) {
+      if (VALID_FONT_SCOPES.has(key as FontScaleScope)) {
+        const clamped = clampFontScale(val, 1);
+        if (Math.abs(clamped - 1) >= 0.01) {
+          scopes[key as FontScaleScope] = clamped;
+        }
+      }
+    }
+  }
+  return { global, scopes };
+}
 
 // 存储键（eod 三个 key 沿用旧字面量，保证既有用户数据不丢）
 const STORAGE_KEYS = {
@@ -49,6 +80,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     heatmap: 10000,
   },
   colorMode: 'red-rise',
+  fontScale: { global: 1, scopes: {} },
   heatmapConfig: {
     dimension: 'industry',
     colorField: 'changePercent',
@@ -453,6 +485,7 @@ export function getSettings(): AppSettings {
   return {
     ...DEFAULT_SETTINGS,
     ...parsed,
+    fontScale: sanitizeFontScale(parsed.fontScale),
     refreshInterval: {
       ...DEFAULT_SETTINGS.refreshInterval,
       ...parsed.refreshInterval,
@@ -504,7 +537,7 @@ export function getSettings(): AppSettings {
  * 保存应用设置
  */
 export function saveSettings(settings: AppSettings): void {
-  safeSetItem(STORAGE_KEYS.SETTINGS, settings);
+  safeSetItem(STORAGE_KEYS.SETTINGS, { ...settings, fontScale: sanitizeFontScale(settings.fontScale) });
   safeSetItem(STORAGE_KEYS.HEATMAP_CONFIG, settings.heatmapConfig);
   safeSetItem(STORAGE_KEYS.INDICATOR_CONFIG, settings.indicatorConfig);
 }

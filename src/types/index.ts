@@ -62,6 +62,22 @@ export interface ColumnConfig {
   width?: number;
 }
 
+/** 字体局部调节作用域 */
+export type FontScaleScope =
+  | 'ai'
+  | 'expert'
+  | 'watchlist'
+  | 'detail'
+  | 'markets'
+  | 'portfolio'
+  | 'chrome';
+
+/** 字体大小配置（global 一键全局倍率 × scopes 局部独立倍率） */
+export interface FontScaleConfig {
+  global: number;
+  scopes: Partial<Record<FontScaleScope, number>>;
+}
+
 /** 应用设置 */
 export interface AppSettings {
   refreshInterval: {
@@ -70,6 +86,7 @@ export interface AppSettings {
     heatmap: number;
   };
   colorMode: 'red-rise' | 'green-rise';
+  fontScale: FontScaleConfig;
   heatmapConfig: HeatmapConfig;
   indicatorConfig: IndicatorConfig;
 }

@@ -107,13 +107,17 @@
   /* 字体 */
   --font-mono: 'JetBrains Mono', 'SF Mono', 'Consolas', monospace;
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
-  --font-size-xs: 11px;
-  --font-size-sm: 12px;
-  --font-size-base: 13px;
-  --font-size-md: 14px;
-  --font-size-lg: 16px;
-  --font-size-xl: 18px;
-  --font-size-2xl: 24px;
+  --font-scale: 1;
+  --local-font-scale: 1;
+  --font-base-px: 13px;
+  --font-size-2xs: calc(10px * var(--font-scale) * var(--local-font-scale));
+  --font-size-xs: calc(11px * var(--font-scale) * var(--local-font-scale));
+  --font-size-sm: calc(12px * var(--font-scale) * var(--local-font-scale));
+  --font-size-base: calc(var(--font-base-px) * var(--font-scale) * var(--local-font-scale));
+  --font-size-md: calc(14px * var(--font-scale) * var(--local-font-scale));
+  --font-size-lg: calc(16px * var(--font-scale) * var(--local-font-scale));
+  --font-size-xl: calc(18px * var(--font-scale) * var(--local-font-scale));
+  --font-size-2xl: calc(24px * var(--font-scale) * var(--local-font-scale));
 }
 
 /* 浅色基底 & 瑞士冰川日报 (daylight-swiss) */
@@ -318,7 +322,7 @@ html[data-density="compact"] {
   --spacing-lg: 12px;
   --spacing-xl: 16px;
   --spacing-2xl: 22px;
-  --font-size-base: 12.5px;
+  --font-base-px: 12.5px;
 }
 
 html[data-density="spacious"] {
@@ -330,7 +334,7 @@ html[data-density="spacious"] {
   --spacing-lg: 20px;
   --spacing-xl: 28px;
   --spacing-2xl: 36px;
-  --font-size-base: 14px;
+  --font-base-px: 14px;
 }
 
 html[data-radius-mode="sharp"] {
@@ -608,4 +612,17 @@ img {
   .mobile-kline-guard {
     padding-inline: 16px !important;
   }
+}
+
+/* Recompute token expressions at scoped subtrees. */
+[data-font-scope] {
+  --font-size-2xs: calc(10px * var(--font-scale) * var(--local-font-scale));
+  --font-size-xs: calc(11px * var(--font-scale) * var(--local-font-scale));
+  --font-size-sm: calc(12px * var(--font-scale) * var(--local-font-scale));
+  --font-size-base: calc(var(--font-base-px) * var(--font-scale) * var(--local-font-scale));
+  --font-size-md: calc(14px * var(--font-scale) * var(--local-font-scale));
+  --font-size-lg: calc(16px * var(--font-scale) * var(--local-font-scale));
+  --font-size-xl: calc(18px * var(--font-scale) * var(--local-font-scale));
+  --font-size-2xl: calc(24px * var(--font-scale) * var(--local-font-scale));
+  font-size: var(--font-size-base);
 }
