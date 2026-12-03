@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p evidence
+status=0
+gradle --no-daemon :app:connectedDebugAndroidTest || status=$?
+adb pull /sdcard/Android/data/org.example.readerfigureprobe/files/ evidence/ || true
+adb logcat -d -s AndroidRuntime:E > evidence/android-errors.log || true
+find evidence -name '*.png' -type f -exec sha256sum {} +
+exit "$status"

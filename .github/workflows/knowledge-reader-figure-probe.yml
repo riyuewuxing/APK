@@ -54,15 +54,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -no-snapshot-save -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: |
-            cd knowledge-reader-figure-probe
-            mkdir -p evidence
-            status=0
-            gradle --no-daemon :app:connectedDebugAndroidTest || status=$?
-            adb pull /sdcard/Android/data/org.example.readerfigureprobe/files/ evidence/ || true
-            adb logcat -d -s AndroidRuntime:E > evidence/android-errors.log || true
-            find evidence -name '*.png' -type f -exec sha256sum {} +
-            exit "$status"
+          script: bash knowledge-reader-figure-probe/run-device.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
