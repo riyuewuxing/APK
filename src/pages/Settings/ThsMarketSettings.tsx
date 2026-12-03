@@ -22,7 +22,7 @@ export function ThsMarketSettings(){
   return <div className={styles.otaBox} data-testid="ths-market-settings">
     <div className={styles.settingInfo}>
       <span className={styles.settingLabel}>同花顺官方 A 股独立行情（候选通道）</span>
-      <span className={styles.settingDesc}>A 股热力图的行业、概念及下钻成分股、板块日 K 由手机直接通过 HTTPS 查询；自选、个股详情及其他页面仍走原路线；不经过电脑，不自动购买额度。需自有 API Key 和相应展示权限。密钥仅在本次运行内存中使用；此通道数据不写入永久缓存、不进入研究系统。</span>
+      <span className={styles.settingDesc}>A 股热力图的行业、概念及下钻成分股、板块日 K 由手机直接通过 HTTPS 查询；自选、个股详情及其他页面仍走原路线；不经过电脑，不自动购买额度。需自有 API Key 和相应展示权限。验证会请求两类板块目录、报价、一个板块成分及个股和板块日 K；启用后热力图前台每两分钟刷新，可能消耗账号额度。密钥仅在本次运行内存中使用；此通道数据不写入永久缓存、不进入研究系统。</span>
       <span className={styles.settingDesc} data-testid="ths-market-status" role="status">{state.active?('已验证并启用热力图 · 行业 '+state.industry?.valid+'/'+state.industry?.total+' · 概念 '+state.concept?.valid+'/'+state.concept?.total+' · 成分 '+state.checkedMembers+' 只 · 个股日K预检 '+state.checkedDailyBars+' 根'):'未启用；原行情路线不变'}</span>
     </div>
     {!state.active&&<>

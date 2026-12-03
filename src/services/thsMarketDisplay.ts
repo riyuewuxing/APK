@@ -45,6 +45,7 @@ export async function verifyAndEnableThsDisplay(key:string,fetcher:typeof fetch,
     if(!quoted)throw new ThsMarketError('COVERAGE');
     const end=Date.now(),start=end-30*86400000;
     const daily=await p.daily(quoted.thscode,start,end,'forward',signal);
+    await p.daily(parseThsBoardCode(selected.code)!.thscode,start,end,'none',signal);
     if(signal?.aborted||own!==attempt)throw new ThsMarketError('ABORTED');
     reset();current=p;admitted=true;
     boardMemory.set('industry',industry);boardMemory.set('concept',concept);memberMemory.set(selected.code,members);

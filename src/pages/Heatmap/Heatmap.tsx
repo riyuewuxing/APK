@@ -488,7 +488,7 @@ export function Heatmap() {
             {activeBoardStatus.receipt && (
               <span>{activeBoardStatus.receipt.provider==='hithink_finance' ? '同花顺官方 · 手机直连 · 有效板块 '+activeBoardStatus.receipt.displayedCount+'/'+activeBoardStatus.receipt.expectedCount+' · 行情可能延迟' : activeBoardStatus.receipt.source === 'mobile' ? '手机联网 · 行情可能延迟' : activeBoardStatus.receipt.source === 'snapshot' ? '离线快照 · 非实时' : '电脑转发 · 行情可能延迟'} · 获取时间 {new Date(activeBoardStatus.receipt.retrievedAt).toLocaleString()}</span>
             )}
-            {activeBoardStatus.failed && <span> · 本次刷新失败，行情暂不可用</span>}
+            {activeBoardStatus.failed && <span> · {licensed.enabled?'本次刷新失败，行情暂不可用':'本次刷新失败，可能显示旧数据'}</span>}
           </div>
         )}
         <div className={styles.chartWrapper} data-testid="market-chart-frame" data-chart-key={config.dimension} data-chart-count={treemapData.length}>
