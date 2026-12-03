@@ -16,6 +16,7 @@ import {
   type BackendStatusSnapshot,
 } from '@/services/apiClient';
 import { MobileNativeBridge } from '@/platform/nativeBridge';
+import { isNativeApp } from '@/platform/runtime';
 import { useTheme } from '@/hooks';
 import { getThemePresetSpec } from '@/themes/presets';
 import styles from './Layout.module.css';
@@ -39,6 +40,8 @@ function formatSnapshotTime(iso?: string): string {
 export function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
+  // 公共市场页面由各自的实际行情状态说明是否联网；电脑离线不是行情故障。
+  const independentMarketPage = isNativeApp() && ['/markets', '/heatmap', '/rankings', '/boards'].includes(location.pathname);
   const { preset } = useTheme();
   const activePreset = getThemePresetSpec(preset);
   const [governanceLock, setGovernanceLock] = useState<string>(
@@ -75,7 +78,12 @@ export function Layout() {
       <Header />
       <main className={styles.main}>
         <div className={styles.content}>
-          {backendStatus.channel === 'offline' && (
+          {backendStatus.channel === 'offline' && independentMarketPage && (
+            <div data-testid="market-workstation-status" role="status" style={{fontSize:'12px',color:'var(--text-tertiary)',marginBottom:'8px'}}>
+              电脑未连接 · 研究功能与成果同步受限；行情状态见市场页。
+            </div>
+          )}
+          {backendStatus.channel === 'offline' && !independentMarketPage && (
             <div className={styles.offlineBanner} role="status">
               <div className={styles.offlineBannerText}>
                 <span>
