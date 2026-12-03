@@ -67,3 +67,10 @@ export async function loadMobileMarketRows<T>(
   if (failure) throw failure;
   throw new Error('行情暂不可用：手机数据源及电脑行情均未返回有效数据');
 }
+
+export function clearIndependentBoardSnapshots(): void {
+  receipts.clear();
+  for (const kind of ['industry','concept']) {
+    try { localStorage.removeItem(cacheKey('/api/market/boards/'+kind)); } catch { /* storage unavailable */ }
+  }
+}
