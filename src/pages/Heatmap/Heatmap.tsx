@@ -483,7 +483,7 @@ export function Heatmap() {
             {activeBoardStatus.failed && <span> · 本次刷新失败，可能显示旧数据</span>}
           </div>
         )}
-        <div className={styles.chartWrapper}>
+        <div className={styles.chartWrapper} data-testid="market-chart-frame" data-chart-key={config.dimension} data-chart-count={treemapData.length}>
           {treemapData.length > 0 ? (
             <LazyEChart
               option={chartOption}
