@@ -145,15 +145,41 @@ async function transact(mode:IDBTransactionMode,action:(store:IDBObjectStore)=>v
     }catch{resolve(false)}
   });
 }
+function newerStored(raw:unknown,rec:StoredRecord):raw is StoredRecord {
+  return valid(raw,rec.scope) && (raw as StoredRecord).storageKey===rec.storageKey &&
+    canonicalKey(raw.key)===rec.key && Date.parse(raw.fetched_at)>Date.parse(rec.fetched_at);
+}
+function newerLocal(s:Storage,rec:StoredRecord):StoredRecord|null {
+  try { const raw=s.getItem(rec.storageKey); const old=raw?JSON.parse(raw):null;
+    return newerStored(old,rec)?old:null;
+  } catch { return null; }
+}
 async function persist(records:StoredRecord[],rev:number,guard?:()=>void):Promise<number>{
   if(!records.length)return 0;
   if(rev!==revision)throw Error('缓存作用域已变更');
   guard?.();
-  const ok=await transact('readwrite',store=>{guard?.();if(rev!==revision)throw Error('缓存已清除');for(const rec of records)store.put(rec)});
+  // A late/older response must never overwrite newer durable records, even
+  // when the in-memory cache was not hydrated before the write.
+  let stale=false;
+  const ok=await transact('readwrite',store=>{
+    guard?.();if(rev!==revision)throw Error('缓存已清除');
+    for(const rec of records){
+      const req=store.get(rec.storageKey);
+      req.onsuccess=()=>{
+        try{
+          guard?.();if(rev!==revision)throw Error('缓存已清除');
+          if(newerStored(req.result,rec)){stale=true;store.transaction.abort();return}
+          store.put(rec);
+        }catch{try{store.transaction.abort()}catch{/* already aborted */}}
+      };
+    }
+  });
+  if(stale)throw Error('拒绝较旧的研究快照覆盖已保存数据');
   if(rev!==revision)throw Error('缓存作用域已变更');
   guard?.();
   if(ok)return records.length;
   const s=storage();let count=0;
+  if(s&&records.some(rec=>newerLocal(s,rec)))throw Error('拒绝较旧的研究快照覆盖已保存数据');
   if(s)for(const rec of records){
     try{const raw=JSON.stringify(rec);s.setItem(rec.storageKey,raw);if(s.getItem(rec.storageKey)===raw)count++}catch{/* quota or storage denial */}
   }
@@ -203,7 +229,14 @@ export function writeOfflineSnapshot<T>(key:string,payload:T,meta:{sourceUrl:str
     remember(rec,scope,false);
     // Preserve synchronous localStorage behavior on non-IDB devices/tests.
     if(!globalThis.indexedDB){
-      const s=storage();try{const raw=JSON.stringify(rec);s?.setItem(rec.storageKey,raw);if(s?.getItem(rec.storageKey)===raw)durable.add(rec.storageKey)}catch{/* memory only */}
+      const s=storage();try{
+        const old=s?newerLocal(s,rec):null;
+        if(old){remember(old,scope,true)}
+        else {
+          const raw=JSON.stringify(rec);s?.setItem(rec.storageKey,raw);
+          if(s?.getItem(rec.storageKey)===raw&&memory.get(rec.storageKey)?.fetched_at===rec.fetched_at)durable.add(rec.storageKey);
+        }
+      }catch{/* memory only */}
     }else{
       void enqueue(async()=>{if(await persist([rec],rev)===1&&rev===revision&&memory.get(rec.storageKey)?.fetched_at===rec.fetched_at)durable.add(rec.storageKey)}).catch(()=>{});
     }
@@ -236,7 +269,9 @@ export async function writeOfflineSnapshotsBatch(entries:Record<string,unknown>,
     for(const row of rows)remember(row,scope,true);
     if(rows.length>0&&rows.length===Object.keys(entries).length&&meta.markFullSync!==false){
       const s=storage(),stamp=JSON.stringify({at:fetchedAt,cache_epoch:epoch(scope)});
-      try{s?.setItem(LAST_SYNC_PREFIX+scope,stamp)}catch{/* durable records remain, no false full-sync timestamp */}
+      try{const previous=getLastFullSyncTime(scope);
+        if(!previous||Date.parse(fetchedAt)>=Date.parse(previous))s?.setItem(LAST_SYNC_PREFIX+scope,stamp);
+      }catch{/* durable records remain, no false full-sync timestamp */}
     }
     return written;
   });
