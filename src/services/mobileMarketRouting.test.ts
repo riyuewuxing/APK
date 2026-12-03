@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isIndependentBoardRead, loadMobileMarketRows } from './mobileMarketRouting';
+import { isIndependentBoardRead, loadMobileMarketRows, getMobileMarketReadReceipt } from './mobileMarketRouting';
 
 describe('independent mobile public market routing', () => {
   it('returns a nonempty direct result without contacting a workstation', async () => {
@@ -26,5 +26,24 @@ describe('independent mobile public market routing', () => {
     for (const path of ['/api/research/abc', '/api/workbench', '/api/market/boards/industry/BK0001/kline', '/api/market/boards/industry?private=1']) {
       expect(isIndependentBoardRead(path)).toBe(false);
     }
+  });
+});
+
+describe('public snapshot fallback', () => {
+  it('keeps the original retrieval time and rejects corrupt storage', async () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v) });
+    const path = '/api/market/boards/industry';
+    const rows = [{ code:'hangye_ZA01', name:'农业', changePercent:1, amount:123, leadingStock:null }];
+    const offline = async () => { throw Error('offline'); };
+    try {
+      await expect(loadMobileMarketRows(async () => rows, offline, path)).resolves.toEqual(rows);
+      const receipt = getMobileMarketReadReceipt(path);
+      expect(receipt?.source).toBe('mobile');
+      await expect(loadMobileMarketRows(offline, offline, path)).resolves.toEqual(rows);
+      expect(getMobileMarketReadReceipt(path)).toEqual({source:'snapshot',retrievedAt:receipt?.retrievedAt});
+      data.set('public-market-v1:' + path, JSON.stringify({ retrievedAt:Date.now(), rows:[{code:'hangye_ZA01',name:'<script>',amount:123,changePercent:1}]}));
+      await expect(loadMobileMarketRows(offline, offline, path)).rejects.toThrow('offline');
+    } finally { vi.unstubAllGlobals(); }
   });
 });
