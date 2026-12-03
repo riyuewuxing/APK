@@ -40,6 +40,7 @@ import { useAlertRules, useIsInWatchlist, usePolling, useTheme } from '@/hooks';
 import {
   getDividendDetail,
   getFullQuotes,
+  getHistoryKline,
   getFundFlow,
   getIndividualFundFlow,
   getKlineWithIndicators,
@@ -49,6 +50,8 @@ import {
   getTodayTimeline,
 } from '@/services/sdk';
 import { watchlistActions } from '@/services/watchlistStore';
+import { isNativeApp } from '@/platform/runtime';
+import { observeStockDisplay, type DisplayReceipt } from '@/services/stockDisplaySnapshot';
 import type { AdjustType, AlertType, KlinePeriod } from '@/types';
 import type { IndicatorConfig } from '@/types';
 import {
@@ -818,6 +821,8 @@ export function StockDetail() {
   const normalizedCode = normalizeStockCode(code || '');
   const assetMarket = detectAssetMarket(normalizedCode);
   const isOuter = assetMarket !== 'cn';
+  const nativeDisplay = isNativeApp() && !isOuter && /^(sh|sz|bj)\d{6}$/.test(normalizedCode);
+  const [displayReceipts, setDisplayReceipts] = useState<Partial<Record<'quote'|'timeline'|'history', DisplayReceipt>>>({});
 
   const [outerRow, setOuterRow] = useState<GlobalStockRow | null>(null);
   const [quote, setQuote] = useState<FullQuote | null>(null);
@@ -853,7 +858,7 @@ export function StockDetail() {
   // 每个 alertType 只预填一次：quote 随轮询高频更新，无守卫会持续覆写用户正在输入的阈值
   const [prefilledAlertType, setPrefilledAlertType] = useState<AlertType | null>(null);
 
-  if (quote && prefilledAlertType !== alertType) {
+  if (quote && displayReceipts.quote?.source !== 'snapshot' && prefilledAlertType !== alertType) {
     setPrefilledAlertType(alertType);
     setAlertValue(
       alertType === 'change_percent_gte' || alertType === 'change_percent_lte'
@@ -879,14 +884,18 @@ export function StockDetail() {
         }
         return;
       }
-      const [quoteData] = await getFullQuotes([normalizedCode]);
+      const observation = nativeDisplay
+        ? await observeStockDisplay(normalizedCode, 'quote', 'v1', async () => (await getFullQuotes([normalizedCode], false))[0], {native:true})
+        : null;
+      const quoteData = observation ? observation.data : (await getFullQuotes([normalizedCode]))[0];
+      if (observation) setDisplayReceipts(prev => ({...prev, quote:observation.receipt}));
       if (quoteData) {
         setQuote(quoteData);
       }
     } catch (error) {
       console.error('Fetch quote error:', error);
     }
-  }, [normalizedCode, isOuter]);
+  }, [normalizedCode, isOuter, nativeDisplay]);
 
   // 周期或复权切换后旧请求的慢响应可能后到，比对最新组合丢弃过期数据
   const minutePeriodRef = useRef(minutePeriod);
@@ -945,23 +954,27 @@ export function StockDetail() {
       }
 
       if (requestPeriod === '1') {
-        const data = await getTodayTimeline(normalizedCode);
+        const observation = nativeDisplay
+          ? await observeStockDisplay(normalizedCode, 'timeline', 'v1', () => getTodayTimeline(normalizedCode), {native:true}) : null;
+        const data = observation ? observation.data : await getTodayTimeline(normalizedCode);
         if (minutePeriodRef.current !== requestPeriod) return;
+        if (observation) setDisplayReceipts(prev => ({...prev,timeline:observation.receipt}));
         setTimeline(data);
         setMinuteKline([]);
         return;
       }
 
-      const data = await getMinuteKline(normalizedCode, {
-        period: requestPeriod as '5' | '15' | '30' | '60',
-      });
+      const loadMinute = () => getMinuteKline(normalizedCode, {period: requestPeriod as '5' | '15' | '30' | '60'});
+      const observation = nativeDisplay ? await observeStockDisplay(normalizedCode, 'minute', requestPeriod, loadMinute, {native:true}) : null;
+      const data = observation ? observation.data : await loadMinute();
       if (minutePeriodRef.current !== requestPeriod) return;
+      if (observation) setDisplayReceipts(prev => ({...prev,timeline:observation.receipt}));
       setMinuteKline(data as MinuteKlineItem[]);
       setTimeline(null);
     } catch (error) {
       console.error('Fetch timeline error:', error);
     }
-  }, [minutePeriod, normalizedCode, isOuter]);
+  }, [minutePeriod, normalizedCode, isOuter, nativeDisplay]);
 
   const handleKlinePeriodChange = useCallback(
     (nextPeriod: string) => {
@@ -1020,13 +1033,12 @@ export function StockDetail() {
         return;
       }
 
-      const data = await getKlineWithIndicators(normalizedCode, {
-        period: requestPeriod,
-        adjust: requestAdjust,
-        startDate: getKlineStartDate(requestPeriod),
-        indicators: indicatorOpts,
-      });
+      const historyOptions = {period:requestPeriod,adjust:requestAdjust,startDate:getKlineStartDate(requestPeriod)};
+      const observation = nativeDisplay
+        ? await observeStockDisplay(normalizedCode,'history',`${requestPeriod}:${requestAdjust || 'none'}`,() => getHistoryKline(normalizedCode,historyOptions),{native:true}) : null;
+      const data = observation ? addIndicators(observation.data, indicatorOpts) : await getKlineWithIndicators(normalizedCode,{...historyOptions,indicators:indicatorOpts});
       if (klineRequestKeyRef.current !== requestKey) return;
+      if (observation) setDisplayReceipts(prev => ({...prev,history:observation.receipt}));
 
       const rawRows = Array.isArray(data) ? data : [];
       if (requestAdjust === 'qfq') {
@@ -1040,12 +1052,14 @@ export function StockDetail() {
           const firstValidRow = rawRows[lastNonPositiveIdx + 1] as unknown as Record<string, unknown>;
           const safeStartDate = String(firstValidRow.date ?? '').slice(0, 10);
           if (safeStartDate) {
-            const positiveData = await getKlineWithIndicators(normalizedCode, {
-              period: requestPeriod,
-              adjust: 'qfq',
-              startDate: safeStartDate,
-              indicators: indicatorOpts,
-            });
+            const positiveData = observation
+              ? addIndicators(observation.data.slice(lastNonPositiveIdx + 1), indicatorOpts)
+              : await getKlineWithIndicators(normalizedCode, {
+                period: requestPeriod,
+                adjust: 'qfq',
+                startDate: safeStartDate,
+                indicators: indicatorOpts,
+              });
             if (klineRequestKeyRef.current !== requestKey) return;
             setKlineData(positiveData as unknown as KlineDataItem[]);
             setKlineAdjustNotice(
@@ -1070,7 +1084,7 @@ export function StockDetail() {
     } catch (error) {
       console.error('Fetch kline error:', error);
     }
-  }, [klinePeriod, klineAdjust, normalizedCode, settings.indicatorConfig, isOuter]);
+  }, [klinePeriod, klineAdjust, normalizedCode, settings.indicatorConfig, isOuter, nativeDisplay]);
 
   const fetchFundData = useCallback(async () => {
     if (!normalizedCode || isOuter) {
@@ -1121,6 +1135,15 @@ export function StockDetail() {
   // 若把 fetch 回调放进依赖，切个 tab 就会全屏 loading + 五个接口全部重拉
   const loadInitial = useEffectEvent(async () => {
     setLoading(true);
+    if (nativeDisplay) {
+      // Ordinary market display must not wait for computer-dependent research panels.
+      const quoteRequest = fetchQuote();
+      void Promise.allSettled([fetchTimeline(), fetchKline()]);
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) void Promise.allSettled([fetchFundData(),fetchDividendData()]);
+      await quoteRequest;
+      setLoading(false);
+      return;
+    }
     await Promise.all([
       fetchQuote(),
       fetchTimeline(),
@@ -1313,6 +1336,21 @@ export function StockDetail() {
           </Button>
         </div>
       </motion.header>
+      {nativeDisplay && (
+        <div role="status" data-testid="stock-display-receipts"
+          data-quote-source={displayReceipts.quote?.source ?? 'unavailable'}
+          data-timeline-source={displayReceipts.timeline?.source ?? 'unavailable'}
+          data-history-source={displayReceipts.history?.source ?? 'unavailable'}
+          style={{fontSize:12,color:'var(--text-secondary)',lineHeight:1.6,marginBottom:8}}>
+          {(['quote','timeline','history'] as const).map(kind=>{
+            const receipt=displayReceipts[kind];
+            const label=kind==='quote'?'报价':kind==='timeline'?'分时/分钟线':'K线';
+            const matches=receipt && receipt.symbol===normalizedCode &&
+              (kind==='quote' || (kind==='timeline' ? (minutePeriod==='1'?receipt.kind==='timeline':receipt.kind==='minute'&&receipt.variant===minutePeriod) : receipt.variant===klinePeriod+':'+(klineAdjust||'none')));
+            return <div key={kind}>{label}：{matches && receipt ? (receipt.source==='snapshot'?'手机历史快照 · 非实时':'本次读取 · 时效以原始数据为准')+' · 保存/读取时间 '+new Date(receipt.retrievedAt).toLocaleString('zh-CN') : '当前周期尚无已核验读取'}</div>;
+          })}
+        </div>
+      )}
 
       <Card padding="md">
         <div className={styles.quoteGrid}>
