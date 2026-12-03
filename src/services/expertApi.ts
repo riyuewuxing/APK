@@ -6,7 +6,9 @@
  */
 
 import { normalizeStockCode, parseStockCode } from '@/utils/format';
-import { apiRequestJson, apiRequestText } from './apiClient';
+import { apiRequestJson, apiRequestText, captureApiAuthorizationGuard, getBackendStatusSnapshot } from './apiClient';
+import { getMobileCacheScope } from '@/platform/runtime';
+import { writeOfflineSnapshotsBatch } from './offlineCache';
 
 export type DecisionAction =
   | 'BUY'
@@ -958,3 +960,34 @@ export function openNativeKlineWindow(
   );
 }
 
+
+/** Explicit, paired workstation snapshot sync; never a live-market fallback. */
+export async function syncMobileOfflineBundle(signal?: AbortSignal) {
+  const scope = getMobileCacheScope();
+  const guard = captureApiAuthorizationGuard();
+  const raw = await apiRequestJson<unknown>('/api/mobile/offline-bundle', {
+    signal, fallbackToCache: false, timeoutMs: 60000,
+  });
+  guard.assertCurrent();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('离线包格式无效');
+  const v = raw as Record<string, unknown>;
+  const entries = v.entries;
+  const ts = typeof v.generated_at === 'string' ? Date.parse(v.generated_at) : NaN;
+  if (v.bundle_version !== 1 || v.research_only !== true || v.execution_allowed !== false ||
+      !entries || typeof entries !== 'object' || Array.isArray(entries) ||
+      !Number.isFinite(ts) || ts > Date.now() ||
+      v.entry_count !== Object.keys(entries).length ||
+      typeof v.skipped_count !== 'number' || !Number.isSafeInteger(v.skipped_count) || v.skipped_count < 0 ||
+      !(v.backend_commit === null || typeof v.backend_commit === 'string')) {
+    throw new Error('离线包版本、时间或安全范围无效');
+  }
+  const writtenCount = await writeOfflineSnapshotsBatch(entries as Record<string, unknown>, {
+    sourceUrlBase: getBackendStatusSnapshot().activeBaseUrl || '',
+    backendCommit: v.backend_commit as string | null,
+    fetchedAt: v.generated_at as string, scope,
+    markFullSync: v.skipped_count === 0, assertCurrent: guard.assertCurrent,
+  });
+  guard.assertCurrent();
+  return { generatedAt: v.generated_at as string, writtenCount, entryCount: Object.keys(entries).length,
+    skippedCount: v.skipped_count + Object.keys(entries).length - writtenCount };
+}

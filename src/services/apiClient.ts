@@ -15,7 +15,7 @@ import {
   clearOfflineSnapshots,
   getLatestOfflineSnapshotTime,
   isCacheableExpertEndpoint,
-  readOfflineSnapshot,
+  readOfflineSnapshotAsync,
   writeOfflineSnapshot,
 } from './offlineCache';
 
@@ -426,11 +426,13 @@ export async function apiRequestJson<T>(
   const postHeaders =
     options?.body !== undefined ? { 'Content-Type': 'application/json' } : undefined;
 
-  const tryReadCache = (fallbackReason: string): T => {
+  const tryReadCache = async (fallbackReason: string): Promise<T> => {
     assertPairingScope(scope);
     assertAuthGeneration(authEpoch);
     if (allowCache) {
-      const snap = readOfflineSnapshot<T>(path, scope);
+      const snap = await readOfflineSnapshotAsync<T>(path, scope);
+      assertPairingScope(scope);
+      assertAuthGeneration(authEpoch);
       if (snap) {
         emitStatus({
           channel: 'offline',

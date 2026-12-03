@@ -36,6 +36,11 @@ function transientScope(cfg: MobileConnectionConfig): string {
   }
   return volatileScope;
 }
+const cachePurgeListeners = new Set<() => void>();
+export function registerCachePurgeListener(listener: () => void): () => void {
+  cachePurgeListeners.add(listener);
+  return () => { cachePurgeListeners.delete(listener); };
+}
 function forgetOldCaches(storage: Storage): void {
   // Legacy SWR and offline caches may contain a previous account's data.
   const keys: string[] = [];
@@ -44,6 +49,7 @@ function forgetOldCaches(storage: Storage): void {
     if (key?.startsWith('tz.offline_snapshot.v1:') || key?.startsWith('tz.swr.v1.')) keys.push(key);
   }
   keys.forEach(key => storage.removeItem(key));
+  cachePurgeListeners.forEach(listener => { try { listener(); } catch { /* fail closed by scope rotation */ } });
 }
 
 const DEFAULT_CONNECTION_CONFIG: MobileConnectionConfig = {

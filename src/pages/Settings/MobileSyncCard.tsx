@@ -13,6 +13,7 @@ import {
 import {
   clearMobileConnectionConfig,
   getMobileConnectionConfig,
+  getMobileCacheScope,
   hasConfiguredRemoteBackend,
   isNativeApp,
   parsePairingCode,
@@ -28,11 +29,13 @@ import {
   fetchLatestAppRelease,
   fetchMobilePairing,
   fetchWebBundleManifest,
+  syncMobileOfflineBundle,
   type AppReleaseInfo,
   type MobilePairingInfo,
   type WebBundleManifest,
 } from '@/services/expertApi';
 import { clearPublicMarketSnapshots, getPublicMarketCacheStats } from '@/services/publicMarketCache';
+import { getOfflineCacheStats, clearOfflineSnapshots, type OfflineCacheStats } from '@/services/offlineCache';
 import styles from './Settings.module.css';
 
 function formatApkMb(bytes?: number): string {
@@ -82,6 +85,14 @@ export function MobileSyncCard() {
   const toast = useToast();
   const native = isNativeApp();
   const [publicStats, setPublicStats] = useState(getPublicMarketCacheStats);
+  const [offlineStats, setOfflineStats] = useState<OfflineCacheStats | null>(null);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+  const refreshOfflineStats = useCallback(async () => {
+    const scope = getMobileCacheScope();
+    const stats = await getOfflineCacheStats();
+    if (scope === getMobileCacheScope()) setOfflineStats(stats);
+  }, []);
+  useEffect(() => { if (native) void refreshOfflineStats().catch(() => setOfflineStats(null)); }, [native, refreshOfflineStats]);
 
   const initialConfig = getMobileConnectionConfig();
   const [lanUrl, setLanUrl] = useState(initialConfig.lanUrl);
@@ -593,6 +604,35 @@ export function MobileSyncCard() {
                 >
                   清空手机配对
                 </Button>
+              </div>
+
+              <div className={styles.otaBox} data-testid="offline-sync-settings">
+                <div className={styles.settingInfo}>
+                  <span className={styles.settingLabel}>研究成果全量离线同步</span>
+                  <span className={styles.settingDesc} data-testid="offline-sync-stats">
+                    {offlineStats ? `已持久化 ${offlineStats.count} 项 · 最近全量同步 ${offlineStats.lastFullSyncAt ? new Date(offlineStats.lastFullSyncAt).toLocaleString('zh-CN') : '无'} · 未持久化 ${offlineStats.volatileCount} 项` : '正在读取离线统计'}
+                  </span>
+                  <span className={styles.settingDesc}>仅同步已配对电脑的只读研究快照，不替代实时行情；与公共行情缓存独立。</span>
+                </div>
+                <div className={styles.mobileActionRow}>
+                  <Button size="sm" variant="primary" icon={<DownloadCloud size={14} />} disabled={syncingOffline}
+                    onClick={() => { void (async () => {
+                      setSyncingOffline(true);
+                      try {
+                        const result = await syncMobileOfflineBundle();
+                        if (result.writtenCount === 0) toast.info('未收到可持久化研究快照');
+                        else if (result.skippedCount > 0) toast.info(`部分同步：已保存 ${result.writtenCount} 项，跳过 ${result.skippedCount} 项`);
+                        else toast.success(`已保存 ${result.writtenCount} 项研究快照`);
+                      } catch { toast.error('研究同步失败，未确认全量完成'); }
+                      finally { await refreshOfflineStats().catch(() => setOfflineStats(null)); setSyncingOffline(false); }
+                    })(); }}>
+                    {syncingOffline ? '同步研究成果中...' : '同步研究成果'}
+                  </Button>
+                  <Button size="sm" variant="secondary" icon={<Trash2 size={14} />} disabled={syncingOffline}
+                    onClick={() => { clearOfflineSnapshots(getMobileCacheScope()); void refreshOfflineStats().catch(() => setOfflineStats(null)); }}>
+                    清除研究快照
+                  </Button>
+                </div>
               </div>
 
               <div className={styles.otaBox} data-testid="public-market-cache-settings">
