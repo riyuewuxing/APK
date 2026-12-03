@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+import { isNativeApp } from '@/platform/runtime';
 import { BarChart3, Grid3X3, Layers, RefreshCw } from 'lucide-react';
 import { Empty, Loading, MarketSelectorBar } from '@/components/common';
 import {
@@ -61,10 +62,10 @@ export function MarketsHub({ defaultView = 'heatmap' }: MarketsHubProps) {
     if (market === 'cn') return;
     const controller = new AbortController();
     const targetKey = `${market}::${refreshTick}`;
-    fetchGlobalMarketOverview(market as OuterMarketId, 'market_cap', 200, controller.signal, refreshTick > 0)
-      .then((res) => setOuterState({ key: targetKey, data: res, error: null }))
+    fetchGlobalMarketOverview(market as OuterMarketId, 'market_cap', isNativeApp() ? 500 : 200, controller.signal, refreshTick > 0)
+      .then((res) => { if (!controller.signal.aborted) setOuterState({ key: targetKey, data: res, error: null }); })
       .catch((err) => {
-        if (err instanceof Error && err.name === 'AbortError') return;
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
         setOuterState({
           key: targetKey,
           data: null,
@@ -171,7 +172,7 @@ export function MarketsHub({ defaultView = 'heatmap' }: MarketsHubProps) {
       ) : (
         <>
           {outerData.warnings.length > 0 && (
-            <div className={styles.warnBanner} data-testid="outer-market-source" data-market={outerData.market} data-source={outerData.mobile_source ?? 'workstation'} data-stale={String(outerData.stale)}>{outerData.warnings.join(' · ')}</div>
+            <div className={styles.warnBanner} data-testid="outer-market-source" data-market={outerData.market} data-source={outerData.mobile_source ?? 'workstation'} data-stale={String(outerData.stale)} data-as-of={outerData.as_of_bj}>{outerData.warnings.join(' · ')}</div>
           )}
           {view === 'heatmap' && (
             <MarketsHeatmapView
