@@ -401,7 +401,7 @@ export function MarketsHeatmapView({ overview, onSelectSector }: MarketsHeatmapV
           size="sm"
         />
       </div>
-      <div className={styles.outerHeatmapCanvas}>
+      <div className={styles.outerHeatmapCanvas} data-testid="market-chart-frame" data-chart-key={overview.market} data-chart-count={overview.sectors.length}>
         <LazyEChart
           option={option}
           onEvents={handleEvents}
