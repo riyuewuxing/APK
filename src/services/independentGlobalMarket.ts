@@ -115,8 +115,8 @@ function build(market:OuterMarketId,snapshot:RawSnapshot,sort:GlobalSortBy,limit
   }
   const rows=[...seen.values()];
   if(rows.length<10)throw Error('外围行情有效样本不足');
-  const warnings=['手机独立联网 · TradingView 公开行情观察，报价可能延迟；市值/成交额及涨跌家数均为代表样本统计，不是交易所全市场。'];
-  if(omitted)warnings.push('已排除 '+omitted+' 条无效、币种未覆盖或未核验大幅波动记录（含重复请求样本）。');
+  const warnings=[(stale?'手机本地快照':'手机独立联网')+' · TradingView 公开行情观察，报价可能延迟；市值/成交额及涨跌家数均为代表样本统计，不是交易所全市场。'];
+  if(omitted)warnings.push('已排除 '+omitted+' 条无效、币种未覆盖或未核验大幅波动记录。');
   if(market==='eu')warnings.push(rates?'欧股按 '+rates.date+' 日度汇率折算 EUR，个股原始报价币种保留。':'汇率暂不可得，欧股仅纳入 EUR 币种标的。');
   if(stale)warnings.push('离线快照 · 非实时；保留原始获取时间。');
   return {market,market_label:spec.label,currency:spec.currency,status:'OK',
@@ -154,6 +154,7 @@ async function scan(market:OuterMarketId,sort:string,limit:number,fetcher:typeof
 
 export async function fetchIndependentGlobalOverview(market:OuterMarketId,sort:GlobalSortBy='market_cap',limit=160,signal?:AbortSignal,force=false,fetcher:typeof fetch=fetch):Promise<GlobalMarketOverviewResponse>{
   if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+  if(typeof navigator!=='undefined' && navigator.onLine===false)throw Error('设备未联网');
   const current=memory.get(market);
   if(!force&&current&&Date.now()-current.fetchedAt<TTL)return build(market,current,sort,limit,false);
   const [byCap,byAmount,fx]=await Promise.all([
