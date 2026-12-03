@@ -141,7 +141,7 @@ async function transact(mode:IDBTransactionMode,action:(store:IDBObjectStore)=>v
     try{
       const tx=db.transaction(IDB_STORE,mode);
       tx.oncomplete=()=>resolve(true);tx.onerror=()=>resolve(false);tx.onabort=()=>resolve(false);
-      action(tx.objectStore(IDB_STORE));
+      try { action(tx.objectStore(IDB_STORE)); } catch { try { tx.abort(); } catch { resolve(false); } }
     }catch{resolve(false)}
   });
 }
