@@ -71,6 +71,64 @@ class NativeSvgCandidateTest {
         rule.runOnIdle { block.value = fixture("#168C4C") }
         verify("native-changed", Color.rgb(22,140,76), Color.parseColor(KnowledgeVisualTokens.forPreset(theme.value).formulaInkHex))
     }
+
+    @Test fun rejectedDocumentCannotReusePreviousImage() {
+        rule.runOnIdle {
+            val view = NativeSvgCanvasView(rule.activity)
+            view.measure(View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, 640, 360)
+            val safe = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#D42636"/></svg>"""
+            val invalid = listOf(
+                """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><script>1</script></svg>""",
+                """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><image href="https://example.invalid/a.png" width="10" height="10"/></svg>""",
+                """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><text>&undefined;</text></svg>""",
+                """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="1" height="1" fill="url(https://example.invalid/a.svg)"/></svg>"""
+            )
+            fun frame(): Bitmap = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888).also { view.draw(android.graphics.Canvas(it)) }
+            invalid.forEach { rejected ->
+                view.setDocument(safe, "#16202E")
+                assertTrue(view.documentReady)
+                frame().let { bmp -> try { assertEquals(Color.rgb(212,38,54), bmp.getPixel(50,50)) } finally { bmp.recycle() } }
+                view.setDocument(rejected, "#16202E")
+                assertFalse(view.documentReady)
+                frame().let { bmp -> try {
+                    assertEquals(Color.TRANSPARENT, bmp.getPixel(50,50))
+                    assertTrue((130..230).any { y -> (80..560).any { x -> Color.alpha(bmp.getPixel(x,y)) > 0 } })
+                } finally { bmp.recycle() } }
+            }
+        }
+    }
+
+    @Test fun gradientClipMarkerAndTextAreActuallyPainted() {
+        rule.runOnIdle {
+            val view = NativeSvgCanvasView(rule.activity)
+            view.measure(View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, 640, 360)
+            val svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+                <defs><linearGradient id="gradient"><stop offset="0" stop-color="#FF0000"/><stop offset="1" stop-color="#0000FF"/></linearGradient>
+                <clipPath id="clip"><rect x="160" y="100" width="320" height="140"/></clipPath>
+                <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="20" markerHeight="20" refX="10" refY="10" orient="auto" viewBox="0 0 20 20"><path d="M0 0L20 10L0 20Z" fill="currentColor"/></marker></defs>
+                <rect x="80" y="100" width="480" height="140" fill="url(#gradient)" clip-path="url(#clip)"/>
+                <path d="M100 60H500" stroke="currentColor" stroke-width="4" marker-end="url(#arrow)"/>
+                <text x="320" y="300" text-anchor="middle" font-size="32" fill="currentColor">物理 SVG</text>
+                </svg>"""
+            view.setDocument(svg, "#16202E")
+            assertTrue(view.documentReady)
+            val bmp = Bitmap.createBitmap(640,360,Bitmap.Config.ARGB_8888)
+            try {
+                view.draw(android.graphics.Canvas(bmp))
+                assertTrue(view.documentReady)
+                assertEquals(Color.TRANSPARENT, bmp.getPixel(100,170))
+                val left = bmp.getPixel(200,170)
+                val right = bmp.getPixel(440,170)
+                assertTrue(Color.red(left) > Color.blue(left))
+                assertTrue(Color.blue(right) > Color.red(right))
+                assertTrue(Color.alpha(bmp.getPixel(493,65)) > 0)
+                assertTrue((270..305).any { y -> (220..420).any { x -> Color.alpha(bmp.getPixel(x,y)) > 0 } })
+            } finally { bmp.recycle() }
+        }
+    }
+
     private fun verify(name: String, expected: Int, ink: Int) {
         rule.waitUntil(15_000) {
             var bounds: IntArray? = null
