@@ -1,5 +1,7 @@
 package org.example.readerfigureprobe
 
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -11,6 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.util.concurrent.atomic.AtomicReference
 
 /** Neutral original paths only: no production content or private glyph data. */
@@ -71,5 +75,42 @@ class StrokeWidthProbeTest {
             }
         assertTrue(dir.listFiles()?.count { it.extension == "png" } == 64)
         assertTrue(dir.listFiles()?.count { it.extension == "svg" } == 64)
+        // Gradle removes the installed app and its app-specific external files.
+        // Publish a single neutral evidence ZIP through Downloads before returning.
+        val files = requireNotNull(dir.listFiles()).sortedBy { it.name }
+        check(files.size == 128 && files.all { it.isFile })
+        val archive = File(ctx.cacheDir, "neutral-stroke-evidence.zip")
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            files.forEach { file ->
+                zip.putNextEntry(ZipEntry(file.name))
+                file.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "neutral-stroke-evidence.zip")
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/reader_figure_probe")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val resolver = ctx.contentResolver
+        val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+        try {
+            resolver.openOutputStream(uri, "w").use { out ->
+                checkNotNull(out)
+                archive.inputStream().use { input -> check(input.copyTo(out) == archive.length()) }
+            }
+            val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            check(resolver.update(uri, published, null, null) == 1)
+            resolver.openInputStream(uri).use { input ->
+                checkNotNull(input)
+                check(input.readBytes().contentEquals(archive.readBytes()))
+            }
+        } catch (t: Throwable) {
+            resolver.delete(uri, null, null)
+            throw t
+        }
+        android.util.Log.i("NeutralStrokeProbe", "published 128 exact neutral files; ZIP bytes=${archive.length()}")
+
     }
 }
