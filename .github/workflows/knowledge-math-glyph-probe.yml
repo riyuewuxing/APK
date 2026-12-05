@@ -1,0 +1,97 @@
+name: Neutral MathJax glyph stroke A/B
+on:
+  push:
+    branches: [validation/knowledge-svg]
+    paths:
+      - 'knowledge-math-glyph-probe/**'
+      - '.github/workflows/knowledge-math-glyph-probe.yml'
+permissions:
+  contents: read
+concurrency:
+  group: knowledge-math-glyph-probe
+  cancel-in-progress: false
+jobs:
+  glyph:
+    if: github.repository == 'riyuewuxing/APK' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/validation/knowledge-svg'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            knowledge-reader-figure-probe
+            knowledge-math-glyph-probe
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify existing public renderer projection
+        working-directory: knowledge-reader-figure-probe
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          rows=json.loads(pathlib.Path('source-manifest.json').read_text())['files']
+          for row in rows:
+              data=pathlib.Path(row['path']).read_bytes()
+              assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==row['git_blob']
+              print(row['path'],row['git_blob'])
+          assert any(r['git_blob']=='134dbb8e7c87bcca11960b2c9fde13ff3050a759' for r in rows)
+          PY
+      - name: Generate reproducible neutral vector pairs
+        working-directory: knowledge-math-glyph-probe
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          npm ci --ignore-scripts --no-audit --no-fund
+          node generate.cjs /tmp/neutral-raw-a.json
+          node generate.cjs /tmp/neutral-raw-b.json
+          cmp /tmp/neutral-raw-a.json /tmp/neutral-raw-b.json
+          python3 prepare.py /tmp/neutral-raw-a.json evidence/fixtures.json
+          python3 prepare.py /tmp/neutral-raw-b.json /tmp/neutral-fixtures-b.json
+          cmp evidence/fixtures.json /tmp/neutral-fixtures-b.json
+          sha256sum evidence/fixtures.json package-lock.json
+          mkdir -p ../knowledge-reader-figure-probe/app/src/androidTest/assets
+          cp evidence/fixtures.json ../knowledge-reader-figure-probe/app/src/androidTest/assets/neutral_math_fixtures.json
+          cp NeutralMathGlyphProbeTest.kt ../knowledge-reader-figure-probe/app/src/androidTest/java/org/example/readerfigureprobe/
+      - name: Compile existing isolated renderer with targeted test
+        working-directory: knowledge-reader-figure-probe
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Native MathJax glyph capture Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -no-snapshot-save -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash knowledge-math-glyph-probe/run-device.sh
+      - name: Paired pixel verification against isolated Chromium
+        timeout-minutes: 7
+        working-directory: knowledge-math-glyph-probe
+        run: |
+          python3 -m venv /tmp/knowledge-neutral-math-venv
+          source /tmp/knowledge-neutral-math-venv/bin/activate
+          pip install Pillow==11.3.0 playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          python verify.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: neutral-math-glyph-evidence
+          path: |
+            knowledge-math-glyph-probe/evidence/
+            knowledge-reader-figure-probe/app/build/outputs/androidTest-results/
+          if-no-files-found: warn
+          retention-days: 7
