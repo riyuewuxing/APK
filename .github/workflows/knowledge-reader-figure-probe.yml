@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   reader:
+    if: github.repository == 'riyuewuxing/APK' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/validation/knowledge-svg'
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
@@ -55,6 +56,15 @@ jobs:
           emulator-options: -no-window -no-snapshot-save -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: bash knowledge-reader-figure-probe/run-device.sh
+      - name: Compare neutral path pixels in isolated Chromium
+        timeout-minutes: 6
+        working-directory: knowledge-reader-figure-probe
+        run: |
+          python3 -m venv /tmp/knowledge-neutral-stroke-venv
+          source /tmp/knowledge-neutral-stroke-venv/bin/activate
+          pip install Pillow==11.3.0 playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          python verify_neutral_stroke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
