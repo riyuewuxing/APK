@@ -1,0 +1,49 @@
+name: NeuroBoost safe image import public contract
+on:
+  push:
+    branches: [validation/neuroboost-image-import-20261206]
+permissions:
+  contents: read
+jobs:
+  image-import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile probe and run JVM tests
+        working-directory: android-probe
+        run: bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests com.neuroboost.ui.components.SafeImageImportTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise actual helper on Android API 35
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: cd android-probe && bash gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.neuroboost.ui.components.SafeImageImportInstrumentedTest
+      - name: Verify exact test inventory
+        working-directory: android-probe
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          for folder, cls, expected in [('test-results/testDebugUnitTest','SafeImageImportTest',3),('outputs/androidTest-results/connected','SafeImageImportInstrumentedTest',3)]:
+              cases = []
+              for p in (pathlib.Path('app/build') / folder).rglob('*.xml'):
+                  cases += [x for x in ET.parse(p).iter('testcase') if x.get('classname','').endswith('.'+cls)]
+              assert len(cases)==expected, (cls,len(cases))
+              assert all(not any(x.find(k) is not None for k in ('failure','error','skipped')) for x in cases), cls
+              print(cls, len(cases), 'PASS')
+          PY
