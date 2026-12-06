@@ -1,0 +1,40 @@
+name: Public MathJax dependency export
+on:
+  push:
+    branches: [validation/knowledge-svg]
+    paths:
+      - '.github/workflows/knowledge-public-mathjax-dependency-export.yml'
+permissions:
+  contents: read
+jobs:
+  export:
+    if: github.repository == 'riyuewuxing/APK' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/validation/knowledge-svg'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and verify unmodified public npm package
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd evidence
+          npm pack mathjax-full@3.2.2 --ignore-scripts --no-audit --no-fund --silent
+          python3 - <<'PY'
+          import base64, hashlib, json, pathlib, tarfile
+          p=pathlib.Path('mathjax-full-3.2.2.tgz')
+          expected='+LfG9Fik+OuI8SLwsiR02IVdjcnRCy5MufYLi0C3TdMT56L/pjB0alMVGgoWJF8pN9Rc7FESycZB9BMNWIid5w=='
+          data=p.read_bytes()
+          actual=base64.b64encode(hashlib.sha512(data).digest()).decode()
+          assert actual==expected
+          with tarfile.open(p,'r:gz') as t:
+              meta=json.load(t.extractfile('package/package.json'))
+          assert meta['name']=='mathjax-full' and meta['version']=='3.2.2'
+          receipt={'package':meta['name'],'version':meta['version'],'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'integrity':'sha512-'+actual,'scope':'unmodified public npm dependency only'}
+          pathlib.Path('receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print(json.dumps(receipt))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public-mathjax-3.2.2
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
