@@ -7,7 +7,7 @@
     },
     {
       "path": "scripts/content_lint.py",
-      "git_blob": "50a19b5bf7197e22efc7e6a63e23e6cfdad1097d"
+      "git_blob": "44e8419cc04d54814badc2011fa4f53a2a807910"
     },
     {
       "path": "scripts/content_pack_compiler.py",
@@ -35,7 +35,7 @@
     },
     {
       "path": "scripts/test_content_lint.py",
-      "git_blob": "bf3b05549e626cc8bfe550b0486e1fbb99c4b633"
+      "git_blob": "03616d8f635af5f1af2e2f9ff40ebfb728019de7"
     },
     {
       "path": "content/schema/structured_block_v1.json",

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.content_lint import bare_formula_issues, has_plain_markup, lint_directory
+from scripts.content_lint import bare_formula_issues, has_plain_markup, lint_directory, v2_quality_gate
 from scripts.export_legacy_physics_authoring import plain_display_text
 
 
@@ -128,6 +128,27 @@ class ContentLintContractTest(unittest.TestCase):
             self.assertTrue(any("scan-friendly" in issue for issue in warnings), warnings)
             strict_errors, _ = lint_directory(source, strict=True)
             self.assertTrue(any("strict:" in issue and "scan-friendly" in issue for issue in strict_errors))
+
+    def test_v2_quality_gate_rejects_summary_duplication_boilerplate_and_weak_derivation(self) -> None:
+        blocks = [
+            self.block("particle/def", "DEFINITION", {"text": "质点是没有内部几何尺寸的理想力学模型。", "format": "plain"}),
+            self.block("particle/int", "INTUITION", {"text": "物理图像是：质点是没有内部几何尺寸的理想力学模型。", "format": "plain"}),
+            self.block("particle/der", "DERIVATION", {"text": "由定义可知成立。", "format": "plain"}),
+            self.block("particle/sym", "SYMBOLS", {"items": [{"symbol": "m", "meaning": "质量", "unit": "依场归一化", "dimension": "M"}]}),
+            self.block("particle/uni", "UNITS", {"items": [{"quantity": "质量", "symbol": "m", "unit": "kg", "dimension": "M"}]}),
+        ]
+        with self.pack(
+            concepts=[self.concept(summary="质点是没有内部几何尺寸的理想力学模型。")],
+            placements=[self.placement()],
+            blocks=blocks,
+            citations=[self.citation()],
+        ) as source:
+            errors, _ = v2_quality_gate(source, concept_scope={"particle"})
+            self.assertTrue(any("18 branches" in e for e in errors), errors)
+            self.assertTrue(any("SUMMARY and DEFINITION" in e for e in errors), errors)
+            self.assertTrue(any("boilerplate" in e for e in errors), errors)
+            self.assertTrue(any("DERIVATION" in e for e in errors), errors)
+            self.assertTrue(any("duplicate UNITS" in e for e in errors), errors)
 
     def test_legacy_display_title_normalizes_math_without_dropping_meaning(self) -> None:
         self.assertEqual("Γ 空间", plain_display_text(r"$\Gamma$ 空间"))
