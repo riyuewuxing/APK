@@ -1,0 +1,95 @@
+name: Knowledge neutral reader and contract preflight
+on:
+  push:
+    branches: [validation/knowledge-v2-astra-c-20261209]
+    paths: ['.github/workflows/knowledge-v2-astra-c-neutral.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.repository == 'riyuewuxing/APK' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: knowledge-content-contract-probe
+      - name: Verify public fixture inputs and original unit suites
+        working-directory: knowledge-content-contract-probe
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,json
+          for x in json.loads(Path('source-manifest.json').read_text())['files']:
+              d=Path(x['path']).read_bytes()
+              assert hashlib.sha1(b'blob '+str(len(d)).encode()+b'\0'+d).hexdigest()==x['git_blob'],x['path']
+          PY
+          python3 -m unittest scripts/test_content_lint.py scripts/test_content_contract.py
+  device:
+    if: github.repository == 'riyuewuxing/APK' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: knowledge-reader-figure-probe
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify previously public neutral source projection and compile its APKs
+        working-directory: knowledge-reader-figure-probe
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,hashlib
+          for x in json.loads(Path('source-manifest.json').read_text())['files']:
+              d=Path(x['path']).read_bytes()
+              h=hashlib.sha1(b'blob '+str(len(d)).encode()+b'\0'+d).hexdigest()
+              assert h==x['git_blob'],x['path']
+              print(x['path'],h)
+          PY
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android API 36 neutral decoder and reference indexing assertions
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -no-snapshot-save -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: |
+            test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36
+            test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = x86_64
+            cd knowledge-reader-figure-probe && gradle --no-daemon :app:connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=org.example.readerfigureprobe.ReaderFigureDeviceTest#actualDecoderRejectsBadPayload,org.example.readerfigureprobe.ReaderFigureDeviceTest#sharedReferenceRejectsStaleWrongOrUnsafeTargets'
+      - name: Require both selected instrumented cases
+        working-directory: knowledge-reader-figure-probe
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          r=Path('app/build/outputs/androidTest-results')
+          cs=[c for p in r.rglob('*.xml') for c in ET.parse(p).getroot().iter('testcase')]
+          names={c.get('name','').split('[')[0] for c in cs}
+          expected={'actualDecoderRejectsBadPayload','sharedReferenceRejectsStaleWrongOrUnsafeTargets'}
+          assert names==expected and len(cs)==2,(names,len(cs))
+          assert not any(c.find(t) is not None for c in cs for t in ('failure','error','skipped'))
+          print('PASS neutral/API36/x86_64',sorted(names))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-neutral-reader-instrumentation-xml
+          path: knowledge-reader-figure-probe/app/build/outputs/androidTest-results/**/*.xml
+          if-no-files-found: warn
+          retention-days: 7
