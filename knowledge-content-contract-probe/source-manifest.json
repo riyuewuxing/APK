@@ -41,5 +41,6 @@
       "path": "content/schema/structured_block_v1.json",
       "git_blob": "bcc1d3f2ce1c3f3301efde279072645a1a176673"
     }
-  ]
+  ],
+  "verification_request": "v2 content contract regression, 2026-12-09"
 }
