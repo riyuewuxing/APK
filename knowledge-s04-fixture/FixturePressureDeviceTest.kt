@@ -22,6 +22,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +43,7 @@ class FixturePressureDeviceTest {
         assertTrue("JavaScript timeout", latch.await(8, TimeUnit.SECONDS))
         return result
     }
+    private fun stringJs(script: String): String = JSONTokener(js(script)).nextValue() as String
     private fun until(message: String, test: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 15_000
         while (SystemClock.uptimeMillis() < end) {
@@ -157,10 +159,10 @@ class FixturePressureDeviceTest {
         val id = "fixture-" + i.toString().padStart(2,'0')
         tap(id)
         for (n in 0..2) {
-            assertEquals(JSONObject.quote("$id/$n"),js("runtime.route"))
+            assertEquals("$id/$n",stringJs("runtime.route"))
             tap("next")
         }
-        assertEquals(JSONObject.quote("$id/reader"),js("runtime.route"))
+        assertEquals("$id/reader",stringJs("runtime.route"))
     }
 
     @Test fun all18BranchesViaUserTouches() {
@@ -171,7 +173,7 @@ class FixturePressureDeviceTest {
             open(i)
             assertEquals("true",js("Boolean(document.querySelector('#firstEquation .katex-html'))"))
             tap("backToCatalog")
-            assertEquals("\"home\"",js("runtime.route"))
+            assertEquals("home",stringJs("runtime.route"))
         }
     }
 
@@ -205,9 +207,46 @@ class FixturePressureDeviceTest {
         val sc=coords("section-01")
         swipe(Pair(sc.first,sc.second+45),Pair(sc.first,sc.second-135))
         assertTrue("actual swiping moves reader",js("scrollY").toDouble() > b.getDouble(0)+35)
+        assertEquals("true",js("(() => {const e=document.getElementById('tallEquation'); return e.scrollHeight > e.clientHeight+200;})()"))
+        js("document.getElementById('tallHeading').scrollIntoView({block:'start'})")
+        val tall=coords("tallEquation")
+        swipe(Pair(tall.first,tall.second+60),Pair(tall.first,tall.second-65))
+        until("nested tall equation must respond to native vertical swipe") {
+            js("document.getElementById('tallEquation').scrollTop > 20") == "true"
+        }
+        shot("tall-math-scroll")
         js("scrollTo(0, document.documentElement.scrollHeight)")
         assertEquals("true",js("document.querySelector('#lastEquation .katex-html').getBoundingClientRect().top < innerHeight"))
-        val value=JSONObject.quote("fixture note " + '$' + "x^2+y^2=r^2" + '$')
+        val plainNote="fixture note " + '
+        js("(() => { const n=document.getElementById('note'); n.value=$value;n.dispatchEvent(new Event('input'));return true;})()")
+        assertEquals("true",js("Boolean(document.querySelector('#notePreview .katex-html'))"))
+        tap("save")
+        assertEquals("\"已保存\"",js("document.getElementById('status').textContent"))
+        shot("long-tail-note")
+        tap("backToCatalog"); open(1)
+        assertEquals(plainNote,stringJs("document.getElementById('note').value"))
+        tap("theme")
+        assertEquals("true",js("document.body.classList.contains('dark')"))
+        shot("reader-dark")
+        Log.i("KnowledgeS04","TEST_ONLY complete long sections 54, " + js("[innerWidth,document.documentElement.scrollHeight]"))
+    }
+}
+ + "x^2+y^2=r^2" + '
+        js("(() => { const n=document.getElementById('note'); n.value=$value;n.dispatchEvent(new Event('input'));return true;})()")
+        assertEquals("true",js("Boolean(document.querySelector('#notePreview .katex-html'))"))
+        tap("save")
+        assertEquals("\"已保存\"",js("document.getElementById('status').textContent"))
+        shot("long-tail-note")
+        tap("backToCatalog"); open(1)
+        assertEquals(value,js("document.getElementById('note').value"))
+        tap("theme")
+        assertEquals("true",js("document.body.classList.contains('dark')"))
+        shot("reader-dark")
+        Log.i("KnowledgeS04","TEST_ONLY complete long sections 54, " + js("[innerWidth,document.documentElement.scrollHeight]"))
+    }
+}
+
+        val value=JSONObject.quote(plainNote)
         js("(() => { const n=document.getElementById('note'); n.value=$value;n.dispatchEvent(new Event('input'));return true;})()")
         assertEquals("true",js("Boolean(document.querySelector('#notePreview .katex-html'))"))
         tap("save")

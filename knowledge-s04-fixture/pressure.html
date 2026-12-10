@@ -18,6 +18,7 @@ article,.card{background:#fff;padding:.67rem;margin:.5rem 0;border:1px solid #d5
 .eq{overflow:auto;margin:.4rem 0;max-width:100%;padding:.1rem .14rem;line-height:1.75;overscroll-behavior-x:contain}
 .eq .katex-display{margin:.4em 0}
 .eq .katex-display>.katex{text-align:left}
+#tallEquation{max-height:182px;border:1px solid #acbcc9;overscroll-behavior-y:contain}
 #focus{width:min(calc(100% - 12px),760px);max-width:none;padding:.7rem;border:1px solid #4a6578;border-radius:.7rem}
 #focus::backdrop{background:#06182a7a}
 #stage{overflow:hidden;touch-action:none;height:min(35vh,260px);display:flex;align-items:center;border:1px solid #acbcc9;margin:.45rem 0}
@@ -78,8 +79,9 @@ function reader(i){
     const last=el("article",{id:"last"},el("h2",{text:"尾部校验 · Last reading block"}),eq("late","lastEquation"),
         el("p",{text:"输入内含行内公式的普通注记。"}),note,preview,
         btn("save","保存中性批注",()=>{sessionStorage.setItem("fixture-note-"+i,note.value);q("status").textContent="已保存";}),el("span",{id:"status"}));
+    const tall=i===0?el("article",{},el("h2",{id:"tallHeading",text:"64 行公式 · 保留尾行"}),eq("tall","tallEquation")):el("span");
     base("中性示例 "+(i+1),head,details,el("p",{text:"行内基线示例："},eq("inline",null,false)),
-        btn("backToCatalog","返回目录",home),btn("theme","深色／浅色",()=>document.body.classList.toggle("dark")),...stress,last);
+        btn("backToCatalog","返回目录",home),btn("theme","深色／浅色",()=>document.body.classList.toggle("dark")),...stress,tall,last);
     window.runtime.route=fixture.branches[i].id+"/reader";
 }
 const moving=q("moving"),stage=q("stage"),focus=q("focus");

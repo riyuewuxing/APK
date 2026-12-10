@@ -15,6 +15,7 @@ math={
     "note":r"x^2+y^2=r^2",
     "late":r"\lim_{n\to\infty}\frac1n\sum_{k=1}^n f\!\left(\frac{k}{n}\right)=\int_0^1f(x)\,\mathrm{d}x",
 }
+math["tall"]=r"\begin{aligned}" + r"\\".join([r"\boxed{111}&=1",*[f"x_{{{i}}}&={i}" for i in range(2,64)],r"\boxed{999}&=64"]) + r"\end{aligned}"
 names="Mechanics Geometry Optics Acoustics Astronomy Materials Spectra Information Probability Statistics Algebra Analysis Computation Thermal Fluids Fields Measurement Waves".split()
 branches=[{"name":s,"id":f"fixture-{i:02d}","chapter":f"Chapter {i:02d}: Sample","section":f"Section {i:02d}: Test only"} for i,s in enumerate(names,1)]
 texts=[

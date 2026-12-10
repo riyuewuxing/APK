@@ -32,7 +32,7 @@ adb pull /sdcard/Download/knowledge_s04_fixture/ "$evidence/" || rc=1
 find "$evidence" -type f -name '*.png' -print0 | sort -z | xargs -0 -r sha256sum > "$evidence/screenshots.sha256"
 if [[ "$rc" == 0 ]]; then
   for profile in standard compact tablet; do
-    for photo in 18-catalog expanded-equation pinched-and-panned long-tail-note reader-dark; do
+    for photo in 18-catalog expanded-equation pinched-and-panned tall-math-scroll long-tail-note reader-dark; do
       test -s "$evidence/knowledge_s04_fixture/$profile-$photo.png" || rc=1
     done
   done
