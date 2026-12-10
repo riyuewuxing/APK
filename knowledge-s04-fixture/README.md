@@ -1,0 +1,3 @@
+# TEST_ONLY pressure lane
+
+Independent public harness. It composes only the unchanged, previously public Reader figure probe and exact public KaTeX 0.16.8 dependency with a deterministic neutral fixture (seed 1211). No production entries or user data; no app Release. The 18 four-level routes and WebView UI are neutral test surfaces, not the Knowledge production UI, DAO, annotation state, or HumanJourney suite. Exact renderer coverage is limited to the 11 unchanged blobs listed in the inherited manifest; Android and visual evidence is limited to this projection. A production candidate requires separate confidential coverage.

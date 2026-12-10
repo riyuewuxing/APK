@@ -1,0 +1,90 @@
+name: Knowledge S04 API36 TEST_ONLY reader pressure
+on:
+  push:
+    branches: [validation/knowledge-v2-s04-fixture-20261211]
+    paths: ['knowledge-s04-fixture/**', '.github/workflows/knowledge-s04-fixture-20261211.yml']
+permissions:
+  contents: read
+concurrency:
+  group: knowledge-s04-fixture-20261211
+  cancel-in-progress: false
+jobs:
+  android:
+    if: github.repository == 'riyuewuxing/APK' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/validation/knowledge-v2-s04-fixture-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            knowledge-reader-figure-probe
+            knowledge-s04-fixture
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Generate neutral data and verify source manifests
+        run: bash knowledge-s04-fixture/prepare.sh "$GITHUB_WORKSPACE/s04-out"
+      - name: JVM checks, debug/test APKs, Lint, R8, zipalign
+        run: |
+          set -euo pipefail
+          cd s04-out
+          set +e
+          gradle --no-daemon --max-workers=2 --continue :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease 2>&1 | tee evidence/build.log
+          status=$?
+          set -e
+          echo "$status" > evidence/build.exit
+          if [ -d app/build/test-results ]; then cp -a app/build/test-results evidence/jvm-xml; fi
+          if [ -f app/build/reports/lint-results-debug.xml ]; then cp app/build/reports/lint-results-debug.xml evidence; fi
+          if [ -f app/build/outputs/mapping/release/mapping.txt ]; then sha256sum app/build/outputs/mapping/release/mapping.txt > evidence/r8-mapping.sha256; fi
+          find app/build/outputs -name '*.apk' -type f -exec sha256sum {} + > evidence/apks.sha256
+          release=app/build/outputs/apk/release/app-release-unsigned.apk
+          if [ -f "$release" ]; then
+            zipalign="$(find "$ANDROID_HOME/build-tools" -name zipalign -type f | sort -V | tail -1)"
+            set +e
+            "$zipalign" -c -P 16 -v 4 "$release" > evidence/zipalign.log 2>&1
+            align=$?
+            set -e
+            echo "$align" > evidence/zipalign.exit
+          else
+            echo NOT_RUN > evidence/zipalign.exit
+          fi
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm
+      - name: Run isolated API36 exact-renderer and neutral pressure tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -no-snapshot-save -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash knowledge-s04-fixture/run.sh "$GITHUB_WORKSPACE/s04-out"
+      - name: Preserve logs and report build failures
+        if: always()
+        run: |
+          set -euo pipefail
+          cd s04-out
+          test "$(cat evidence/build.exit)" = 0
+          test "$(cat evidence/zipalign.exit)" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: knowledge-s04-test-only-evidence
+          path: s04-out/evidence/
+          if-no-files-found: warn
+          retention-days: 7
