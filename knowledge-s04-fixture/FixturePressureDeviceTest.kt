@@ -95,7 +95,7 @@ class FixturePressureDeviceTest {
     }
     private fun coords(id: String): Pair<Float, Float> {
         val s = JSONObject.quote(id)
-        val rect = JSONArray(js("(() => {const e=document.getElementById($s);e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,innerWidth];})()"))
+        val rect = JSONArray(js("(() => {const e=document.getElementById($s);e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,innerWidth];})()"))
         val pos = IntArray(2)
         var width = 0
         rule.runOnIdle { web.getLocationOnScreen(pos); width = web.width }

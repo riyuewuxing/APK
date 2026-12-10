@@ -29,7 +29,9 @@ for f in m["files"]:
 print(f"{len(m['files'])} previously public exact renderer source blobs verified")
 PY
 node - "$root" <<'JS'
-const path=require("path"),p=process.argv[2],j=require(path.join(p,"fixture.json")),k=require(path.join(p,"vendor/katex.min.js"));
+const path=require("node:path"),fs=require("node:fs"),vm=require("node:vm"),p=process.argv[2],j=JSON.parse(fs.readFileSync(path.join(p,"fixture.json"),"utf8"));
+const sandbox={console,window:{},self:{},global:{}};vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(p,"vendor/katex.min.js"),"utf8"),sandbox);
+const k=sandbox.katex||sandbox.window.katex||sandbox.self.katex;
 if(j.contract!=="TEST_ONLY"||j.sections.length!==54||j.branches.length!==18||k.version!=="0.16.8")throw Error("manifest mismatch");
 for(const [id,src] of Object.entries(j.math)){
   if(!k.renderToString(src,{displayMode:true,throwOnError:true,trust:false}).includes("katex"))throw Error(id);
