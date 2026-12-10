@@ -7,11 +7,13 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.WindowInsetsController
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.viewinterop.AndroidView
@@ -53,8 +55,12 @@ class FixturePressureDeviceTest {
         fail(message)
     }
     private fun start() {
+        rule.activity.runOnUiThread {
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            rule.activity.window.insetsController?.setSystemBarsAppearance(mask, mask)
+        }
         rule.setContent {
-            AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
+            AndroidView(modifier = Modifier.fillMaxSize().safeDrawingPadding(), factory = { context ->
                 WebView(context).also { view ->
                     web = view
                     view.settings.javaScriptEnabled = true
@@ -80,7 +86,7 @@ class FixturePressureDeviceTest {
                                 else -> return deny()
                             }
                             return try { WebResourceResponse(type, if (type.startsWith("font/")) null else "UTF-8",
-                                context.assets.open(file)) } catch (_: java.io.IOException) { deny() }
+                                context.assets.openReader(file)) } catch (_: java.io.IOException) { deny() }
                         }
                     }
                     view.loadUrl("https://fixture.invalid/index.html")
@@ -155,7 +161,7 @@ class FixturePressureDeviceTest {
         val u = checkNotNull(r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
         try { checkNotNull(r.openOutputStream(u)).use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) } } finally { bitmap.recycle() }
     }
-    private fun open(i: Int) {
+    private fun openReader(i: Int) {
         val id = "fixture-" + i.toString().padStart(2,'0')
         tap(id)
         for (n in 0..2) {
@@ -170,7 +176,7 @@ class FixturePressureDeviceTest {
         assertEquals("18",js("document.querySelectorAll('nav button').length"))
         shot("18-catalog")
         for (i in 1..18) {
-            open(i)
+            openReader(i)
             assertEquals("true",js("Boolean(document.querySelector('#firstEquation .katex-html'))"))
             tap("backToCatalog")
             assertEquals("home",stringJs("runtime.route"))
@@ -179,7 +185,7 @@ class FixturePressureDeviceTest {
 
     @Test fun viewportLongReaderFormulaAndSessionNote() {
         start()
-        open(1)
+        openReader(1)
         assertEquals("true",js("document.documentElement.scrollWidth <= innerWidth + 2"))
         assertEquals("54",js("document.querySelectorAll('article[id^=section]').length"))
         assertEquals("false",js("document.getElementById('derive').open"))
@@ -210,50 +216,22 @@ class FixturePressureDeviceTest {
         assertEquals("true",js("(() => {const e=document.getElementById('tallEquation'); return e.scrollHeight > e.clientHeight+200;})()"))
         js("document.getElementById('tallHeading').scrollIntoView({block:'start'})")
         val tall=coords("tallEquation")
-        swipe(Pair(tall.first,tall.second+60),Pair(tall.first,tall.second-65))
+        swipe(Pair(tall.first,tall.second+50),Pair(tall.first,tall.second-60))
         until("nested tall equation must respond to native vertical swipe") {
             js("document.getElementById('tallEquation').scrollTop > 20") == "true"
         }
         shot("tall-math-scroll")
         js("scrollTo(0, document.documentElement.scrollHeight)")
         assertEquals("true",js("document.querySelector('#lastEquation .katex-html').getBoundingClientRect().top < innerHeight"))
-        val plainNote="fixture note " + '
-        js("(() => { const n=document.getElementById('note'); n.value=$value;n.dispatchEvent(new Event('input'));return true;})()")
-        assertEquals("true",js("Boolean(document.querySelector('#notePreview .katex-html'))"))
-        tap("save")
-        assertEquals("\"已保存\"",js("document.getElementById('status').textContent"))
-        shot("long-tail-note")
-        tap("backToCatalog"); open(1)
-        assertEquals(plainNote,stringJs("document.getElementById('note').value"))
-        tap("theme")
-        assertEquals("true",js("document.body.classList.contains('dark')"))
-        shot("reader-dark")
-        Log.i("KnowledgeS04","TEST_ONLY complete long sections 54, " + js("[innerWidth,document.documentElement.scrollHeight]"))
-    }
-}
- + "x^2+y^2=r^2" + '
-        js("(() => { const n=document.getElementById('note'); n.value=$value;n.dispatchEvent(new Event('input'));return true;})()")
-        assertEquals("true",js("Boolean(document.querySelector('#notePreview .katex-html'))"))
-        tap("save")
-        assertEquals("\"已保存\"",js("document.getElementById('status').textContent"))
-        shot("long-tail-note")
-        tap("backToCatalog"); open(1)
-        assertEquals(value,js("document.getElementById('note').value"))
-        tap("theme")
-        assertEquals("true",js("document.body.classList.contains('dark')"))
-        shot("reader-dark")
-        Log.i("KnowledgeS04","TEST_ONLY complete long sections 54, " + js("[innerWidth,document.documentElement.scrollHeight]"))
-    }
-}
-
+        val plainNote="fixture note " + 36.toChar() + "x^2+y^2=r^2" + 36.toChar()
         val value=JSONObject.quote(plainNote)
         js("(() => { const n=document.getElementById('note'); n.value=$value;n.dispatchEvent(new Event('input'));return true;})()")
         assertEquals("true",js("Boolean(document.querySelector('#notePreview .katex-html'))"))
         tap("save")
         assertEquals("\"已保存\"",js("document.getElementById('status').textContent"))
         shot("long-tail-note")
-        tap("backToCatalog"); open(1)
-        assertEquals(value,js("document.getElementById('note').value"))
+        tap("backToCatalog"); openReader(1)
+        assertEquals(plainNote,stringJs("document.getElementById('note').value"))
         tap("theme")
         assertEquals("true",js("document.body.classList.contains('dark')"))
         shot("reader-dark")
