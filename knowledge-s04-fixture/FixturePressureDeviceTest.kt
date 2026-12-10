@@ -86,7 +86,7 @@ class FixturePressureDeviceTest {
                                 else -> return deny()
                             }
                             return try { WebResourceResponse(type, if (type.startsWith("font/")) null else "UTF-8",
-                                context.assets.openReader(file)) } catch (_: java.io.IOException) { deny() }
+                                context.assets.open(file)) } catch (_: java.io.IOException) { deny() }
                         }
                     }
                     view.loadUrl("https://fixture.invalid/index.html")
