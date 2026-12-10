@@ -63,8 +63,17 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -r /dev/kvm
+          sudo udevadm trigger --action=change --name-match=kvm
+          sudo udevadm settle --timeout=20
+          for attempt in 1 2 3 4 5; do
+            if [ -c /dev/kvm ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then break; fi
+            sleep 1
+          done
+          if [ -c /dev/kvm ] && { [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; }; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          ls -l /dev/kvm
+          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
       - name: Run isolated API36 exact-renderer and neutral pressure tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
