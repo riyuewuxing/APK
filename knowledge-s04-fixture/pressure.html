@@ -11,17 +11,17 @@ main{padding:.75rem;margin:auto;max-width:50rem;overflow-wrap:anywhere}
 small{color:#38506a}
 h1{font-size:1.42rem;line-height:1.24;margin:.3rem 0 .8rem}
 h2{font-size:1.17rem;line-height:1.28}
-button,summary{min-height:44px;color:#163958;font:inherit}
+button,summary{min-height:48px;color:#163958;font:inherit}
 button{border:1px solid #8096ad;border-radius:.48rem;background:white;padding:.3rem .53rem}
 nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(8.5rem,100%),1fr));gap:.48rem}
 article,.card{background:#fff;padding:.67rem;margin:.5rem 0;border:1px solid #d5dce3;border-radius:.58rem}
 .eq{overflow:auto;margin:.4rem 0;max-width:100%;padding:.1rem .14rem;line-height:1.75;overscroll-behavior-x:contain}
 .eq .katex-display{margin:.4em 0}
 .eq .katex-display>.katex{text-align:left}
-#tallEquation{max-height:182px;border:1px solid #acbcc9;overscroll-behavior-y:contain}
+#tallEquation{max-height:182px;overflow-y:scroll;border:1px solid #acbcc9;overscroll-behavior-y:contain;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 #focus{width:min(calc(100% - 12px),760px);max-width:none;padding:.7rem;border:1px solid #4a6578;border-radius:.7rem}
 #focus::backdrop{background:#06182a7a}
-#stage{overflow:hidden;touch-action:none;height:min(35vh,260px);display:flex;align-items:center;border:1px solid #acbcc9;margin:.45rem 0}
+#stage{overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;height:min(35vh,260px);display:flex;align-items:center;border:1px solid #acbcc9;margin:.45rem 0}
 #moving{transform-origin:center center;flex:0 0 auto;padding:.27rem}
 #note{width:100%;min-height:70px;font-size:1rem}
 .dark{background:#101a24;color:#e1ecf6}
@@ -80,6 +80,11 @@ function reader(i){
         el("p",{text:"输入内含行内公式的普通注记。"}),note,preview,
         btn("save","保存中性批注",()=>{sessionStorage.setItem("fixture-note-"+i,note.value);q("status").textContent="已保存";}),el("span",{id:"status"}));
     const tall=i===0?el("article",{},el("h2",{id:"tallHeading",text:"64 行公式 · 保留尾行"}),eq("tall","tallEquation")):el("span");
+    if(i===0){
+        const viewport=tall.querySelector("#tallEquation");
+        viewport.addEventListener("touchstart",()=>window.runtime.tallDown++,{passive:true});
+        viewport.addEventListener("touchmove",()=>window.runtime.tallMoves++,{passive:true});
+    }
     base("中性示例 "+(i+1),head,details,el("p",{text:"行内基线示例："},eq("inline",null,false)),
         btn("backToCatalog","返回目录",home),btn("theme","深色／浅色",()=>document.body.classList.toggle("dark")),...stress,tall,last);
     window.runtime.route=fixture.branches[i].id+"/reader";
@@ -91,16 +96,21 @@ function paint(){moving.style.transform="translate("+x+"px,"+y+"px) scale("+scal
 function reset(){x=0;y=0;scale=1;paint();}
 function installEq(){moving.replaceChildren(eq(wrapped?"aligned":"unwrapped","focusEquation"));reset();}
 function openFocus(){wrapped=true;installEq();focus.showModal();}
-for(const n of ["pointerdown","pointermove","pointerup","pointercancel"])stage.addEventListener(n,e=>{
-    if(n==="pointerdown"){stage.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});start=geom();return;}
-    if(n==="pointermove"&&pointers.has(e.pointerId)){
+for(const n of ["pointerdown","pointermove","pointerup","pointercancel","lostpointercapture"])stage.addEventListener(n,e=>{
+    if(n==="pointerdown"){
+        e.preventDefault();stage.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        window.runtime.pointerDown++;window.runtime.activePointers=pointers.size;start=geom();return;
+    }
+    if(!pointers.has(e.pointerId))return;
+    if(n==="pointermove"){
+        e.preventDefault();window.runtime.pointerMove++;
         pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const g=geom();
         x+=g.x-start.x;y+=g.y-start.y;if(g.d>0&&start.d>0)scale=Math.max(.8,Math.min(3.5,scale*g.d/start.d));start=g;paint();return;
     }
-    pointers.delete(e.pointerId);start=pointers.size?geom():null;
+    pointers.delete(e.pointerId);window.runtime.activePointers=pointers.size;start=pointers.size?geom():null;
 });
 q("close").onclick=()=>focus.close();q("reset").onclick=reset;q("wrap").onclick=()=>{wrapped=!wrapped;installEq();};
-window.runtime={route:"",x:0,y:0,scale:1,wrapped:true,ready:false};
+window.runtime={route:"",x:0,y:0,scale:1,wrapped:true,ready:false,pointerDown:0,pointerMove:0,activePointers:0,tallDown:0,tallMoves:0};
 window.setTextScale=s=>document.documentElement.style.setProperty("--em",(17*s)+"px");
 home();document.fonts.ready.then(()=>window.runtime.ready=true);
 </script>

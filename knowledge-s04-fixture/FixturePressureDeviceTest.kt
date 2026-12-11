@@ -110,6 +110,36 @@ class FixturePressureDeviceTest {
         val factor = width / rect.getDouble(2)
         return Pair((pos[0] + rect.getDouble(0)*factor).toFloat(), (pos[1] + rect.getDouble(1)*factor).toFloat())
     }
+    private fun waitStill(expression: String) {
+        var previous = Double.NaN
+        var equalReads = 0
+        until("viewport has stopped moving: " + expression) {
+            val next = js(expression).toDouble()
+            equalReads = if (kotlin.math.abs(next - previous) < 1) equalReads + 1 else 0
+            previous = next
+            equalReads >= 4
+        }
+    }
+    private fun screenPoint(id: String, fracX: Double, fracY: Double): Pair<Float, Float> {
+        val s = JSONObject.quote(id)
+        val rect = JSONArray(js("(() => {const r=document.getElementById($s).getBoundingClientRect();return [r.left,r.top,r.right,r.bottom,innerWidth,innerHeight];})()"))
+        val left = maxOf(0.0,rect.getDouble(0))
+        val top = maxOf(0.0,rect.getDouble(1))
+        val right = minOf(rect.getDouble(4),rect.getDouble(2))
+        val bottom = minOf(rect.getDouble(5),rect.getDouble(3))
+        assertTrue("usable gesture target " + id + ": " + rect, right-left > 40 && bottom-top > 50)
+        val x = left + (right-left)*fracX
+        val y = top + (bottom-top)*fracY
+        assertEquals("hit target " + id + " at " + x + "," + y + ": " + rect,
+            "true", js("Boolean(document.getElementById($s).contains(document.elementFromPoint($x,$y)))"))
+        val pos = IntArray(2)
+        var width = 0
+        rule.runOnIdle { web.getLocationOnScreen(pos); width = web.width }
+        val factor = width / rect.getDouble(4)
+        return Pair((pos[0] + x*factor).toFloat(), (pos[1] + y*factor).toFloat())
+    }
+    private fun box(id: String) = JSONArray(js("(() => { const r=document.getElementById(" +
+        JSONObject.quote(id) + ").getBoundingClientRect(); return [r.left,r.top,r.width,r.height]; })()"))
     private fun motion(down: Long, action: Int, points: List<Pair<Float, Float>>) {
         val props = Array(points.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = MotionEvent.TOOL_TYPE_FINGER } }
         val xy = Array(points.size) { i -> MotionEvent.PointerCoords().apply {
@@ -174,6 +204,7 @@ class FixturePressureDeviceTest {
     @Test fun all18BranchesViaUserTouches() {
         start()
         assertEquals("18",js("document.querySelectorAll('nav button').length"))
+        assertEquals("true",js("Array.from(document.querySelectorAll('nav button')).every(b=>b.getBoundingClientRect().height>=48)"))
         shot("18-catalog")
         for (i in 1..18) {
             openReader(i)
@@ -194,12 +225,24 @@ class FixturePressureDeviceTest {
         shot("expanded-equation")
         tap("openFocus")
         assertEquals("true",js("document.getElementById('focus').open"))
-        val p = coords("stage")
+        val p = screenPoint("stage",.5,.5)
         pinch(p.first,p.second)
-        until("zoom via actual pointers") { js("runtime.scale > 1.15") == "true" }
-        val before = js("runtime.x").toDouble()
-        swipe(p,Pair(p.first+52,p.second+15))
-        assertTrue("pan must move rendered stage",js("runtime.x").toDouble() > before + 5)
+        until("zoom via actual pointers and all fingers released") {
+            js("runtime.scale > 1.15 && runtime.activePointers === 0") == "true"
+        }
+        val before = box("moving")
+        val down = js("runtime.pointerDown").toInt()
+        val moves = js("runtime.pointerMove").toInt()
+        val from = screenPoint("stage",.24,.42)
+        val to = screenPoint("stage",.70,.54)
+        swipe(from,to)
+        val after = box("moving")
+        Log.i("KnowledgeS04","TEST_ONLY pan profile=$profile before=$before after=$after pointerEvents=" +
+            js("[runtime.pointerDown,runtime.pointerMove,runtime.activePointers,runtime.scale]"))
+        assertEquals("single-finger pan reaches actual stage",down+1,js("runtime.pointerDown").toInt())
+        assertTrue("pan received moves",js("runtime.pointerMove").toInt() > moves+2)
+        assertTrue("drag moved the rendered formula to the right",after.getDouble(0) > before.getDouble(0)+18)
+        assertEquals("pan must not change magnification",before.getDouble(2),after.getDouble(2),1.5)
         shot("pinched-and-panned")
         tap("wrap")
         assertEquals("false",js("runtime.wrapped"))
@@ -208,21 +251,35 @@ class FixturePressureDeviceTest {
         assertEquals("true",js("runtime.scale === 1 && runtime.x === 0 && runtime.y === 0"))
         tap("close")
         assertEquals("false",js("document.getElementById('focus').open"))
-        val b=JSONArray(js("[scrollY,innerHeight,document.documentElement.scrollHeight]"))
-        assertTrue("long reader height", b.getDouble(2) > b.getDouble(1)*5)
-        val sc=coords("section-01")
-        swipe(Pair(sc.first,sc.second+45),Pair(sc.first,sc.second-135))
-        assertTrue("actual swiping moves reader",js("scrollY").toDouble() > b.getDouble(0)+35)
+        val b=JSONArray(js("[innerHeight,document.documentElement.scrollHeight]"))
+        assertTrue("long reader height", b.getDouble(1) > b.getDouble(0)*5)
+        coords("section-01")
+        waitStill("scrollY")
+        val oldScroll = js("scrollY").toDouble()
+        val pageFrom=screenPoint("section-01",.65,.83)
+        val pageTo=screenPoint("section-01",.65,.23)
+        swipe(pageFrom,pageTo)
+        assertTrue("actual swiping moves reader independently of positioning",js("scrollY").toDouble() > oldScroll+30)
+        waitStill("scrollY")
         assertEquals("true",js("(() => {const e=document.getElementById('tallEquation'); return e.scrollHeight > e.clientHeight+200;})()"))
-        js("document.getElementById('tallHeading').scrollIntoView({block:'start'})")
-        val tall=coords("tallEquation")
-        swipe(Pair(tall.first,tall.second+50),Pair(tall.first,tall.second-60))
-        until("nested tall equation must respond to native vertical swipe") {
-            js("document.getElementById('tallEquation').scrollTop > 20") == "true"
-        }
+        assertEquals("true",js("document.querySelectorAll('#tallEquation .katex-mathml mtable mtr').length === 64"))
+        js("document.getElementById('tallEquation').scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})")
+        waitStill("scrollY")
+        val tallScroll = "document.getElementById('tallEquation').scrollTop"
+        val tallLeft = js(tallScroll).toDouble()
+        val tallPage = js("scrollY").toDouble()
+        swipe(screenPoint("tallEquation",.18,.89),screenPoint("tallEquation",.18,.12))
+        Log.i("KnowledgeS04","TEST_ONLY tall profile=$profile pageBefore=$tallPage scrollBefore=$tallLeft observed=" +
+            js("[scrollY," + tallScroll + ",runtime.tallDown,runtime.tallMoves]"))
+        assertTrue("native swipe starts within the intended formula",js("runtime.tallDown").toInt()>0)
+        until("nested tall equation must respond to native vertical swipe") { js(tallScroll).toDouble() > tallLeft+20 }
+        assertEquals("math owns its vertical gesture, outer reader stays put",tallPage,js("scrollY").toDouble(),12.0)
         shot("tall-math-scroll")
+        // Independent tail geometry: no content replacement after the native gesture.
+        assertEquals("true",js("(() => {const e=document.getElementById('tallEquation');e.scrollTop=e.scrollHeight;return e.scrollTop+e.clientHeight>=e.scrollHeight-2 && e.querySelector('.katex-html').textContent.includes('64');})()"))
+        shot("tall-math-tail")
         js("scrollTo(0, document.documentElement.scrollHeight)")
-        assertEquals("true",js("document.querySelector('#lastEquation .katex-html').getBoundingClientRect().top < innerHeight"))
+        assertEquals("true",js("(() => {const r=document.querySelector('#lastEquation .katex-html').getBoundingClientRect();return r.top >= 0 && r.bottom < innerHeight;})()"))
         val plainNote="fixture note " + 36.toChar() + "x^2+y^2=r^2" + 36.toChar()
         val value=JSONObject.quote(plainNote)
         js("(() => { const n=document.getElementById('note'); n.value=$value;n.dispatchEvent(new Event('input'));return true;})()")
