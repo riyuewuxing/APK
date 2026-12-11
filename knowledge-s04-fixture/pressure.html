@@ -78,6 +78,7 @@ function reader(i){
         btn("openFocus","打开公式",()=>openFocus()),el("p",{text:"x：合成样本，无量纲；σ：样本标准差（无量纲）。"}));
     const stress=(i===0?fixture.sections:[]).map(s=>el("article",{id:s.id},el("h2",{text:s.title}),...s.texts.map(t=>el("p",{text:t})),eq(s.equation)));
     const last=el("article",{id:"last"},el("h2",{text:"尾部校验 · Last reading block"}),eq("late","lastEquation"),
+        el("small",{id:"lastEquationHint",text:"长公式可左右滑动查看完整等式。"}),
         el("p",{text:"输入内含行内公式的普通注记。"}),note,preview,
         btn("save","保存中性批注",()=>{sessionStorage.setItem("fixture-note-"+i,note.value);q("status").textContent="已保存";}),el("span",{id:"status"}));
     const tall=i===0?el("article",{},el("h2",{id:"tallHeading",text:"64 行公式 · 保留尾行"}),eq("tall","tallEquation")):el("span");

@@ -313,6 +313,24 @@ class FixturePressureDeviceTest {
         shot("tall-math-tail")
         js("scrollTo(0, document.documentElement.scrollHeight)")
         assertEquals("true",js("(() => {const r=document.querySelector('#lastEquation .katex-html').getBoundingClientRect();return r.top >= 0 && r.bottom < innerHeight;})()"))
+        val longMax=js("(() => {const e=document.getElementById('lastEquation');return e.scrollWidth-e.clientWidth;})()").toDouble()
+        if (longMax>4.0) {
+            waitStill("scrollY")
+            val baseY=js("scrollY").toDouble()
+            val scrollLeft="document.getElementById('lastEquation').scrollLeft"
+            val expectedStart=js(scrollLeft).toDouble()
+            for(i in 1..6){
+                if(js(scrollLeft).toDouble()>=longMax-2.0)break
+                swipe(screenPoint("lastEquation",.84,.57),screenPoint("lastEquation",.14,.57))
+            }
+            val end=js(scrollLeft).toDouble()
+            Log.i("KnowledgeS04","TEST_ONLY long horizontal profile=$profile start=$expectedStart end=$end max=$longMax")
+            assertTrue("native gesture must reveal the right edge of a long equation",end > expectedStart && end>=longMax-2.0)
+            assertEquals("horizontal formula gesture must not move the outer article vertically",baseY,js("scrollY").toDouble(),10.0)
+        } else {
+            Log.i("KnowledgeS04","TEST_ONLY long horizontal profile=$profile fitted max=$longMax")
+        }
+        shot("tail-long-equation-right")
         val plainNote="fixture note " + 36.toChar() + "x^2+y^2=r^2" + 36.toChar()
         val value=JSONObject.quote(plainNote)
         js("(() => { const n=document.getElementById('note'); n.value=$value;n.dispatchEvent(new Event('input'));return true;})()")
