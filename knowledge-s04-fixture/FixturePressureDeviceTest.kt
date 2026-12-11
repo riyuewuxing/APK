@@ -225,6 +225,11 @@ class FixturePressureDeviceTest {
         shot("expanded-equation")
         tap("openFocus")
         assertEquals("true",js("document.getElementById('focus').open"))
+        until("formula viewport measures a nonzero height, including WebView modal layout") {
+            js("document.getElementById('stage').getBoundingClientRect().height>=128")=="true"
+        }
+        Log.i("KnowledgeS04","TEST_ONLY stage profile=$profile rect=" + box("stage") +
+            " computed=" + js("getComputedStyle(document.getElementById('stage')).height"))
         val p = screenPoint("stage",.5,.5)
         pinch(p.first,p.second)
         until("zoom via actual pointers and all fingers released") {
