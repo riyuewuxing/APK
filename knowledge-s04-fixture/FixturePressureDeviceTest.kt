@@ -36,6 +36,8 @@ class FixturePressureDeviceTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val profile = InstrumentationRegistry.getArguments().getString("profile") ?: "default"
     private lateinit var web: WebView
+    private val nativeMoveCount = java.util.concurrent.atomic.AtomicInteger()
+    private val nativeCancelCount = java.util.concurrent.atomic.AtomicInteger()
     private fun js(script: String): String {
         val latch = CountDownLatch(1)
         var result = ""
@@ -63,6 +65,13 @@ class FixturePressureDeviceTest {
             AndroidView(modifier = Modifier.fillMaxSize().safeDrawingPadding(), factory = { context ->
                 WebView(context).also { view ->
                     web = view
+                    view.setOnTouchListener { _, event ->
+                        when(event.actionMasked){
+                            MotionEvent.ACTION_MOVE -> nativeMoveCount.addAndGet(1+event.historySize)
+                            MotionEvent.ACTION_CANCEL -> nativeCancelCount.incrementAndGet()
+                        }
+                        false
+                    }
                     view.settings.javaScriptEnabled = true
                     view.settings.domStorageEnabled = true
                     view.settings.allowFileAccess = false
@@ -173,9 +182,9 @@ class FixturePressureDeviceTest {
         fun pair(a: Float) = listOf(Pair(cx-a,cy),Pair(cx+a,cy))
         motion(d,MotionEvent.ACTION_DOWN,listOf(pair(18f)[0]))
         motion(d,MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),pair(18f))
-        for(i in 1..10){SystemClock.sleep(25);motion(d,MotionEvent.ACTION_MOVE,pair(18f+4*i))}
-        motion(d,MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),pair(58f))
-        motion(d,MotionEvent.ACTION_UP,listOf(pair(58f)[0]))
+        for(i in 1..10){SystemClock.sleep(25);motion(d,MotionEvent.ACTION_MOVE,pair(18f+2*i))}
+        motion(d,MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),pair(38f))
+        motion(d,MotionEvent.ACTION_UP,listOf(pair(38f)[0]))
         SystemClock.sleep(120)
     }
     private fun shot(name: String) {
@@ -230,6 +239,7 @@ class FixturePressureDeviceTest {
         }
         Log.i("KnowledgeS04","TEST_ONLY stage profile=$profile rect=" + box("stage") +
             " computed=" + js("getComputedStyle(document.getElementById('stage')).height"))
+        shot("focus-original")
         val p = screenPoint("stage",.5,.5)
         pinch(p.first,p.second)
         until("zoom via actual pointers and all fingers released") {
@@ -238,17 +248,24 @@ class FixturePressureDeviceTest {
         val before = box("moving")
         val down = js("runtime.pointerDown").toInt()
         val moves = js("runtime.pointerMove").toInt()
+        val sent = nativeMoveCount.get()
+        val cancels = nativeCancelCount.get()
         val from = screenPoint("stage",.24,.42)
         val to = screenPoint("stage",.70,.54)
         swipe(from,to)
         val after = box("moving")
-        Log.i("KnowledgeS04","TEST_ONLY pan profile=$profile before=$before after=$after pointerEvents=" +
-            js("[runtime.pointerDown,runtime.pointerMove,runtime.activePointers,runtime.scale]"))
-        assertEquals("single-finger pan reaches actual stage",down+1,js("runtime.pointerDown").toInt())
-        assertTrue("pan received moves",js("runtime.pointerMove").toInt() > moves+2)
-        assertTrue("drag moved the rendered formula to the right",after.getDouble(0) > before.getDouble(0)+18)
-        assertEquals("pan must not change magnification",before.getDouble(2),after.getDouble(2),1.5)
+        val nativeDelta = nativeMoveCount.get()-sent
+        val webDelta = js("runtime.pointerMove").toInt()-moves
+        val dx=after.getDouble(0)-before.getDouble(0)
+        val expected=box("stage").getDouble(2)*.46
+        Log.i("KnowledgeS04","TEST_ONLY pan profile=$profile before=$before after=$after dx=$dx expected=$expected " +
+            "nativeMoveDelta=$nativeDelta domMoveDelta=$webDelta nativeCancelDelta=" + (nativeCancelCount.get()-cancels) +
+            " domEvents="+js("[runtime.pointerDown,runtime.pointerMove,runtime.activePointers,runtime.scale,runtime.formulaCancels]"))
         shot("pinched-and-panned")
+        assertEquals("single-finger pan reaches actual stage",down+1,js("runtime.pointerDown").toInt())
+        assertTrue("native/DOM trajectory lost most of the drag",nativeDelta>=6 && webDelta>=4)
+        assertTrue("renders at least 65% of horizontal drag",dx>expected*.65)
+        assertEquals("pan must not change magnification",before.getDouble(2),after.getDouble(2),1.5)
         tap("wrap")
         assertEquals("false",js("runtime.wrapped"))
         assertEquals("true",js("document.querySelector('#moving .katex-html').getBoundingClientRect().width > 0"))
