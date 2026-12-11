@@ -237,8 +237,12 @@ class FixturePressureDeviceTest {
         until("formula viewport measures a nonzero height, including WebView modal layout") {
             js("document.getElementById('stage').getBoundingClientRect().height>=128")=="true"
         }
+        val enclosed="(() => {const s=document.getElementById('stage').getBoundingClientRect(),r=document.querySelector('#focusEquation .katex-html').getBoundingClientRect();return r.height>0 && r.width>0 && r.top>=s.top+2 && r.bottom<=s.bottom-2 && r.left>=s.left+2 && r.right<=s.right-2;})()"
+        assertEquals("the complete initially fitted formula should be inside the actual viewport at default zoom",
+            "true", js(enclosed))
         Log.i("KnowledgeS04","TEST_ONLY stage profile=$profile rect=" + box("stage") +
-            " computed=" + js("getComputedStyle(document.getElementById('stage')).height"))
+            " computed=" + js("getComputedStyle(document.getElementById('stage')).height") +
+            " fit=" + js("runtime.fit") + " initialEnclosed=" + js(enclosed))
         shot("focus-original")
         val p = screenPoint("stage",.5,.5)
         pinch(p.first,p.second)
@@ -271,6 +275,13 @@ class FixturePressureDeviceTest {
         assertEquals("true",js("document.querySelector('#moving .katex-html').getBoundingClientRect().width > 0"))
         tap("reset")
         assertEquals("true",js("runtime.scale === 1 && runtime.x === 0 && runtime.y === 0"))
+        tap("close")
+        assertEquals("false",js("document.getElementById('focus').open"))
+        tap("openStepFocus")
+        assertEquals("late",stringJs("runtime.mathKey"))
+        assertEquals("公式 · 推导③",stringJs("document.getElementById('focusTitle').textContent"))
+        assertEquals("true",js(enclosed))
+        shot("derivation-step-focus")
         tap("close")
         assertEquals("false",js("document.getElementById('focus').open"))
         val b=JSONArray(js("[innerHeight,document.documentElement.scrollHeight]"))

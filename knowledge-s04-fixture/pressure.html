@@ -21,7 +21,7 @@ article,.card{background:#fff;padding:.67rem;margin:.5rem 0;border:1px solid #d5
 #tallEquation{max-height:182px;overflow-y:scroll;border:1px solid #acbcc9;overscroll-behavior-y:contain;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 #focus{width:min(calc(100% - 12px),760px);max-width:none;padding:.7rem;border:1px solid #4a6578;border-radius:.7rem}
 #focus::backdrop{background:#06182a7a}
-#stage{overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;height:180px;min-height:128px;max-height:260px;display:flex;align-items:center;border:1px solid #acbcc9;margin:.45rem 0}
+#stage{overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;height:200px;min-height:150px;max-height:278px;display:flex;align-items:center;justify-content:center;border:1px solid #acbcc9;margin:.45rem 0}
 #moving{transform-origin:center center;flex:0 0 auto;padding:.27rem}
 #note{width:100%;min-height:70px;font-size:1rem}
 .dark{background:#101a24;color:#e1ecf6}
@@ -72,9 +72,10 @@ function reader(i){
     note.addEventListener("input",renderNote);renderNote();
     const details=el("details",{id:"derive"},el("summary",{id:"deriveToggle",text:"展开三步推导"}),
         el("p",{text:"① 展开平方和，整理符号和常数。"}),el("p",{text:"② 把样本平均值代入，检验尺度。"}),
-        el("p",{text:"③ 极限情形便于对比。"}),eq("late","derivationMath"));
+        el("p",{text:"③ 极限情形便于对比。"}),eq("late","derivationMath"),
+        btn("openStepFocus","打开第③步公式",()=>openFocus("late","公式 · 推导③")));
     const head=el("div",{class:"card"},el("h2",{text:"核心公式 · 符号单位"}),eq("aligned","firstEquation"),
-        btn("openFocus","打开公式",openFocus),el("p",{text:"x：合成样本，无量纲；σ：样本标准差（无量纲）。"}));
+        btn("openFocus","打开公式",()=>openFocus()),el("p",{text:"x：合成样本，无量纲；σ：样本标准差（无量纲）。"}));
     const stress=(i===0?fixture.sections:[]).map(s=>el("article",{id:s.id},el("h2",{text:s.title}),...s.texts.map(t=>el("p",{text:t})),eq(s.equation)));
     const last=el("article",{id:"last"},el("h2",{text:"尾部校验 · Last reading block"}),eq("late","lastEquation"),
         el("p",{text:"输入内含行内公式的普通注记。"}),note,preview,
@@ -90,18 +91,24 @@ function reader(i){
     window.runtime.route=fixture.branches[i].id+"/reader";
 }
 const moving=q("moving"),stage=q("stage"),focus=q("focus");
-const pointers=new Map();let x=0,y=0,scale=1,wrapped=true,start=null;
+const pointers=new Map();let x=0,y=0,scale=1,fit=1,wrapped=true,mathKey='aligned',start=null;
 const geom=()=>{const [p,t=p]=pointers.values();return {x:(p.x+t.x)/2,y:(p.y+t.y)/2,d:t!==p?Math.hypot(p.x-t.x,p.y-t.y):0};};
-function paint(){moving.style.transform="translate("+x+"px,"+y+"px) scale("+scale+")";Object.assign(window.runtime,{x,y,scale,wrapped});}
-function reset(){x=0;y=0;scale=1;paint();}
-function installEq(){moving.replaceChildren(eq(wrapped?"aligned":"unwrapped","focusEquation"));reset();}
-function sizeStage(){
-    const h = window.visualViewport?.height||window.innerHeight;
-    stage.style.height=Math.max(128,Math.min(260,Math.floor(.35*h)))+"px";
+function paint(){moving.style.transform="translate("+x+"px,"+y+"px) scale("+(scale*fit)+")";Object.assign(window.runtime,{x,y,scale,fit,wrapped,mathKey});}
+function fitStage(){
+    if(!focus.open)return;
+    const h=window.visualViewport?.height||window.innerHeight;
+    stage.style.height=Math.max(150,Math.min(278,Math.floor(.45*h)))+"px";
+    const innerW=Math.max(1,stage.clientWidth-16),innerH=Math.max(1,stage.clientHeight-16);
+    fit=Math.min(1,innerH/Math.max(1,moving.offsetHeight),wrapped?innerW/Math.max(1,moving.offsetWidth):1);
+    paint();
 }
-function openFocus(){wrapped=true;installEq();focus.showModal();sizeStage();}
-window.addEventListener("resize",sizeStage);
-window.visualViewport?.addEventListener("resize",sizeStage);
+function reset(){x=0;y=0;scale=1;fitStage();}
+function installEq(){moving.replaceChildren(eq(wrapped?mathKey:"unwrapped","focusEquation"));reset();}
+function openFocus(key="aligned",title="公式 · Focus"){
+    wrapped=true;mathKey=key;q("focusTitle").textContent=title;focus.showModal();installEq();fitStage();
+}
+window.addEventListener("resize",fitStage);
+window.visualViewport?.addEventListener("resize",fitStage);
 function changedTouches(e){
     const accepted=[];
     for(const t of e.changedTouches){
