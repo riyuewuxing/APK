@@ -187,18 +187,75 @@ class FixturePressureDeviceTest {
         motion(d,MotionEvent.ACTION_UP,listOf(pair(38f)[0]))
         SystemClock.sleep(120)
     }
-    private fun shot(name: String) {
-        js("document.fonts.status")
-        SystemClock.sleep(210)
-        val bitmap = checkNotNull(inst.uiAutomation.takeScreenshot())
-        val r = inst.targetContext.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME,"$profile-$name.png")
-            put(MediaStore.MediaColumns.MIME_TYPE,"image/png")
-            put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/knowledge_s04_fixture")
+    // DOM assertions do not mean that Chromium has submitted the frame to Android.
+    private val frameSequence = java.util.concurrent.atomic.AtomicLong()
+    private data class PixelProof(val samples: Int, val nonDominant: Int, val colors: Int) {
+        val nonBlank: Boolean get() = samples >= 2000 && colors >= 6 && nonDominant >= maxOf(80, samples / 120)
+    }
+    private fun awaitPaint() {
+        val latch = CountDownLatch(1)
+        rule.activity.runOnUiThread {
+            web.postVisualStateCallback(frameSequence.incrementAndGet(), object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    // Let the committed frame actually composite before UiAutomation samples the window.
+                    web.postOnAnimation { web.postOnAnimation { latch.countDown() } }
+                }
+            })
         }
-        val u = checkNotNull(r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
-        try { checkNotNull(r.openOutputStream(u)).use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) } } finally { bitmap.recycle() }
+        assertTrue("WebView did not present a visual frame", latch.await(8, TimeUnit.SECONDS))
+        inst.waitForIdleSync()
+    }
+    private fun inspectWebPixels(snapshot: Bitmap): PixelProof {
+        val pos = IntArray(2)
+        var width = 0
+        var height = 0
+        rule.runOnIdle {
+            web.getLocationOnScreen(pos)
+            width = web.width
+            height = web.height
+        }
+        val readable = if (snapshot.config == Bitmap.Config.HARDWARE)
+            checkNotNull(snapshot.copy(Bitmap.Config.ARGB_8888, false)) else snapshot
+        try {
+            val palette = HashMap<Int, Int>()
+            var samples = 0
+            val left = (pos[0] + 10).coerceAtLeast(0)
+            val right = (pos[0] + width - 10).coerceAtMost(readable.width)
+            val top = (pos[1] + 10).coerceAtLeast(0)
+            val bottom = (pos[1] + height - 10).coerceAtMost(readable.height)
+            for (y in top until bottom step 6) for (x in left until right step 6) {
+                val p = readable.getPixel(x, y)
+                val coarse = ((p ushr 12) and 0xF00) or ((p ushr 8) and 0x0F0) or ((p ushr 4) and 0x00F)
+                palette[coarse] = (palette[coarse] ?: 0) + 1
+                samples++
+            }
+            return PixelProof(samples, samples - (palette.values.maxOrNull() ?: 0), palette.size)
+        } finally {
+            if (readable !== snapshot) readable.recycle()
+        }
+    }
+    private fun shot(name: String) {
+        until("document fonts are ready for screenshot") { stringJs("document.fonts.status") == "loaded" }
+        for (attempt in 1..4) {
+            awaitPaint()
+            val bitmap = checkNotNull(inst.uiAutomation.takeScreenshot())
+            try {
+                val proof = inspectWebPixels(bitmap)
+                Log.i("KnowledgeS04", "TEST_ONLY screenshot profile=$profile name=$name attempt=$attempt " +
+                    "samples=${proof.samples} nonDominant=${proof.nonDominant} colors=${proof.colors} nonBlank=${proof.nonBlank}")
+                if (!proof.nonBlank) continue
+                val r = inst.targetContext.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "$profile-$name.png")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/knowledge_s04_fixture")
+                }
+                val u = checkNotNull(r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+                checkNotNull(r.openOutputStream(u)).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                return
+            } finally { bitmap.recycle() }
+        }
+        fail("WebView content must be present in the physical screenshot for $profile-$name")
     }
     private fun openReader(i: Int) {
         val id = "fixture-" + i.toString().padStart(2,'0')
