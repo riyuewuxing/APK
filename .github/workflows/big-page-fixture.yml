@@ -73,6 +73,11 @@ jobs:
           }
           run_class com.neuroboost.ui.components.SafeImageImportInstrumentedTest
           run_class fixture.androidprobe.BigPageFixtureTest
+          together='fixture.androidprobe.BigPageFixtureTest,com.neuroboost.ui.components.SafeImageImportInstrumentedTest'
+          for trial in 1 2; do
+            run_class "$together"
+            cp "$RUNNER_TEMP/$together.log" "$RUNNER_TEMP/replay-$trial.log"
+          done
           adb logcat -d -b crash | grep -E 'FATAL|Fatal|Abort message|Build fingerprint|Cause:|[[:space:]]#[0-9]+ pc |linker|Unsupported|Exception:|fixture.androidprobe' | tail -34 | cut -c1-200 || :
           python3 - <<'PY'
           from pathlib import Path
@@ -89,4 +94,10 @@ jobs:
               assert len(set(re.findall(r"^INSTRUMENTATION_STATUS: test=(.+)$",out,re.MULTILINE)))==n
               assert "INSTRUMENTATION_CODE: -1" in out
               print("PUBLIC FIXTURE ONLY",cls,n,"passed")
+          for trial in (1,2):
+              out=(Path(os.environ["RUNNER_TEMP"])/f"replay-{trial}.log").read_text()
+              assert re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)$",out,re.MULTILINE)==["1","0"]*4
+              assert len(set(re.findall(r"^INSTRUMENTATION_STATUS: test=(.+)$",out,re.MULTILINE)))==4
+              assert "INSTRUMENTATION_CODE: -1" in out
+              print("PUBLIC FIXTURE ONLY combined replay",trial,"4 passed")
           PY
