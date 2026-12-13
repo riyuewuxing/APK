@@ -55,7 +55,7 @@ jobs:
           fi
           test -f "$ANDROID_AVD_HOME/fixture.ini"
           emulator -list-avds
-          emulator -avd fixture -port 5554 -accel on -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -camera-back none -camera-front none >"$RUNNER_TEMP/avd.log" 2>&1 &
+          emulator -avd fixture -port 5554 -accel on -no-window -no-snapshot -no-audio -memory 2816 -no-boot-anim -gpu swiftshader -camera-back none -camera-front none >"$RUNNER_TEMP/avd.log" 2>&1 &
           pid=$!
           export ANDROID_SERIAL=emulator-5554
           trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
@@ -74,10 +74,24 @@ jobs:
           adb install -r -t app/build/outputs/apk/debug/app-debug.apk
           adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell pm list instrumentation | grep fixture.androidprobe
+          # Boot-completed precedes the first package scan / optimization settling.
+          adb shell cmd user is-user-unlocked 0
+          adb shell getprop init.svc.bootanim
+          for i in {1..50}; do
+            if [ "$(adb shell getprop init.svc.bootanim | tr -d '\r\n')" = stopped ] && [ "$(adb shell cmd user is-user-unlocked 0 | tr -d '\r\n')" = true ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell cmd user is-user-unlocked 0 | tr -d '\r\n')" = true
+          sleep 35
+          adb shell cat /proc/meminfo | head -3
           run_class(){
             cls="$1"
             adb shell am instrument -r -w -e class "$cls" fixture.androidprobe.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' >"$RUNNER_TEMP/$cls.log" || :
             grep -E '^INSTRUMENTATION_STATUS: (class|test)=|^INSTRUMENTATION_STATUS_CODE:|^INSTRUMENTATION_CODE:|^OK |^INSTRUMENTATION_RESULT: shortMsg=' "$RUNNER_TEMP/$cls.log" || :
+            if ! grep -qx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/$cls.log"; then
+              adb shell dumpsys activity exit-info fixture.androidprobe | grep -E 'ApplicationExitInfo|reason=|timestamp|process=|status=|description=' | head -25 | cut -c1-200 || :
+              adb logcat -d -b events -s am_proc_died am_kill am_crash am_anr | grep 'fixture.androidprobe' | tail -12 | cut -c1-200 || :
+            fi
           }
           run_class com.neuroboost.ui.components.SafeImageImportInstrumentedTest
           run_class fixture.androidprobe.BigPageFixtureTest
