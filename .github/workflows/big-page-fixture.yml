@@ -25,7 +25,15 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD:android-probe/app/src/main/java/com/neuroboost/ui/components/SafeImageImport.kt)" = 58bed985a64a5202396c568deaf68cfb4e3f5d57
           test "$(git rev-parse HEAD:android-probe/app/src/main/java/fixture/androidprobe/ProbeDatabase.kt)" = 426b1a0c902eb084c2b3b3a33509c3bc35adcd03
-          bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests com.neuroboost.ui.components.SafeImageImportTest --console=plain
+          build_fixture(){
+            bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests com.neuroboost.ui.components.SafeImageImportTest --console=plain
+          }
+          if ! build_fixture 2>&1 | tee "$RUNNER_TEMP/build-public.log"; then
+            grep -Eiq 'could not resolve plugin artifact|could not resolve all|could not (GET|HEAD)|read timed out' "$RUNNER_TEMP/build-public.log" || exit 1
+            echo "Public repository resolution failed. Retry once after 25 s."
+            sleep 25
+            build_fixture
+          fi
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -P 16 -c 4 app/build/outputs/apk/debug/app-debug.apk
       - name: Boot 16 KiB API 36 x86_64, require OS page size and run synthetic contracts
         working-directory: android-probe
