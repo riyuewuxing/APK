@@ -63,14 +63,30 @@ jobs:
           adb shell getconf PAGE_SIZE
           test "$(adb shell getconf PAGE_SIZE |tr -d '\r\n')" = 16384
           adb shell input keyevent 82
-          bash gradlew --no-daemon --max-workers=2 :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fixture.androidprobe.BigPageFixtureTest,com.neuroboost.ui.components.SafeImageImportInstrumentedTest --console=plain
+          adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+          adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell pm list instrumentation | grep fixture.androidprobe
+          run_class(){
+            cls="$1"
+            adb shell am instrument -r -w -e class "$cls" fixture.androidprobe.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' >"$RUNNER_TEMP/$cls.log" || :
+            grep -E '^INSTRUMENTATION_STATUS: (class|test)=|^INSTRUMENTATION_STATUS_CODE:|^INSTRUMENTATION_CODE:|^OK |^INSTRUMENTATION_RESULT: shortMsg=' "$RUNNER_TEMP/$cls.log" || :
+          }
+          run_class com.neuroboost.ui.components.SafeImageImportInstrumentedTest
+          run_class fixture.androidprobe.BigPageFixtureTest
+          adb logcat -d -b crash | grep -E 'FATAL|Fatal|Abort message|Build fingerprint|Cause:|[[:space:]]#[0-9]+ pc |linker|Unsupported|Exception:|fixture.androidprobe' | tail -34 | cut -c1-200 || :
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          root=Path("app/build")
-          for suffix,classname,n in [("test-results/testDebugUnitTest","SafeImageImportTest",3),("outputs/androidTest-results/connected","SafeImageImportInstrumentedTest",3),("outputs/androidTest-results/connected","BigPageFixtureTest",1)]:
-              rows=[e for p in (root/suffix).rglob("*.xml") for e in ET.parse(p).iter("testcase") if e.get("classname","").split(".")[-1]==classname]
-              assert n==len(rows)==len({e.get("name") for e in rows})
-              assert not any(any(e.find(k) is not None for k in ("skipped","failure","error")) for e in rows)
-              print("PUBLIC FIXTURE ONLY",classname,n,"passed")
+          import os, re
+          root=Path("app/build/test-results/testDebugUnitTest")
+          rows=[e for p in root.rglob("*.xml") for e in ET.parse(p).iter("testcase") if e.get("classname","").endswith(".SafeImageImportTest")]
+          assert 3==len(rows)==len({e.get("name") for e in rows})
+          assert not any(any(e.find(k) is not None for k in ("skipped","failure","error")) for e in rows)
+          print("PUBLIC FIXTURE ONLY SafeImageImportTest",len(rows),"passed")
+          for cls,n in [("com.neuroboost.ui.components.SafeImageImportInstrumentedTest",3),("fixture.androidprobe.BigPageFixtureTest",1)]:
+              out=(Path(os.environ["RUNNER_TEMP"])/(cls+".log")).read_text()
+              assert re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)$",out,re.MULTILINE)==["1","0"]*n
+              assert len(set(re.findall(r"^INSTRUMENTATION_STATUS: test=(.+)$",out,re.MULTILINE)))==n
+              assert "INSTRUMENTATION_CODE: -1" in out
+              print("PUBLIC FIXTURE ONLY",cls,n,"passed")
           PY
