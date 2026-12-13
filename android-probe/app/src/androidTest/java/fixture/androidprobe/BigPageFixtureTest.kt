@@ -21,7 +21,8 @@ class BigPageFixtureTest {
         c.deleteDatabase("synthetic-probe.db")
         fun open() = ProbeDatabase.openFixture(c, ByteArray(32) { ((it + 1) * 3).toByte() })
         try {
-            open().use { db ->
+            val db = open()
+            try {
                 runBlocking {
                     val dao = db.probeDao()
                     dao.insert(ProbeRow(1L, 71))
@@ -30,8 +31,10 @@ class BigPageFixtureTest {
                     assertEquals(1, dao.count())
                     dao.insertPair(ProbeRow(3L, 74), ProbeRow(4L, 75))
                 }
-            }
-            open().use { db -> runBlocking { assertEquals(3, db.probeDao().count()) } }
+            } finally { db.close() }
+            val restored = open()
+            try { runBlocking { assertEquals(3, restored.probeDao().count()) } }
+            finally { restored.close() }
         } finally {
             c.deleteDatabase("synthetic-probe.db")
         }
