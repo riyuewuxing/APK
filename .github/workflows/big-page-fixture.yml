@@ -1,0 +1,68 @@
+name: Synthetic 16 KiB encrypted Room and image contracts
+on:
+  push:
+    branches: [validation/neuroboost-v17-final-20261213]
+    paths: ['.github/workflows/big-page-fixture.yml','android-probe/**']
+permissions:
+  contents: read
+jobs:
+  page-size:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            android-probe
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble the existing public fixture only
+        working-directory: android-probe
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:android-probe/app/src/main/java/com/neuroboost/ui/components/SafeImageImport.kt)" = 58bed985a64a5202396c568deaf68cfb4e3f5d57
+          test "$(git rev-parse HEAD:android-probe/app/src/main/java/fixture/androidprobe/ProbeDatabase.kt)" = 426b1a0c902eb084c2b3b3a33509c3bc35adcd03
+          bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests com.neuroboost.ui.components.SafeImageImportTest --console=plain
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -P 16 -c 4 app/build/outputs/apk/debug/app-debug.apk
+      - name: Boot 16 KiB API 36 x86_64, require OS page size and run synthetic contracts
+        working-directory: android-probe
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME"
+          export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
+          test -c /dev/kvm
+          sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+          test -w /dev/kvm
+          img='system-images;android-36;google_apis_ps16k;x86_64'
+          sdkmanager --install "$img" "emulator" "platform-tools" >"$RUNNER_TEMP/packages.log"
+          echo no | avdmanager create avd --name fixture --package "$img" --device "pixel_6"
+          emulator -avd fixture -port 5554 -accel on -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -camera-back none -camera-front none >"$RUNNER_TEMP/avd.log" 2>&1 &
+          pid=$!
+          export ANDROID_SERIAL=emulator-5554
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          for i in {1..150}; do
+            kill -0 "$pid" || { tail -18 "$RUNNER_TEMP/avd.log"; exit 2; }
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null|tr -d '\r\n')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed |tr -d '\r\n')" = 1
+          adb shell getprop ro.build.fingerprint
+          adb shell getprop ro.product.cpu.abi
+          adb shell getprop ro.build.version.sdk
+          adb shell getconf PAGE_SIZE
+          test "$(adb shell getconf PAGE_SIZE |tr -d '\r\n')" = 16384
+          adb shell input keyevent 82
+          bash gradlew --no-daemon --max-workers=2 :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=fixture.androidprobe.BigPageFixtureTest,com.neuroboost.ui.components.SafeImageImportInstrumentedTest --console=plain
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root=Path("app/build")
+          for suffix,classname,n in [("test-results/testDebugUnitTest","SafeImageImportTest",3),("outputs/androidTest-results/connected","SafeImageImportInstrumentedTest",3),("outputs/androidTest-results/connected","BigPageFixtureTest",1)]:
+              rows=[e for p in (root/suffix).rglob("*.xml") for e in ET.parse(p).iter("testcase") if e.get("classname","").split(".")[-1]==classname]
+              assert n==len(rows)==len({e.get("name") for e in rows})
+              assert not any(any(e.find(k) is not None for k in ("skipped","failure","error")) for e in rows)
+              print("PUBLIC FIXTURE ONLY",classname,n,"passed")
+          PY
