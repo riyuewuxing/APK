@@ -80,13 +80,13 @@ jobs:
           adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell pm list instrumentation | grep fixture.androidprobe
           # Boot-completed precedes the first package scan / optimization settling.
-          adb shell cmd user is-user-unlocked 0
+          adb shell am get-started-user-state 0
           adb shell getprop init.svc.bootanim
           for i in {1..50}; do
-            if [ "$(adb shell getprop init.svc.bootanim | tr -d '\r\n')" = stopped ] && [ "$(adb shell cmd user is-user-unlocked 0 | tr -d '\r\n')" = true ]; then break; fi
+            if [ "$(adb shell getprop init.svc.bootanim | tr -d '\r\n')" = stopped ] && [ "$(adb shell am get-started-user-state 0 | tr -d '\r\n')" = RUNNING_UNLOCKED ]; then break; fi
             sleep 2
           done
-          test "$(adb shell cmd user is-user-unlocked 0 | tr -d '\r\n')" = true
+          test "$(adb shell am get-started-user-state 0 | tr -d '\r\n')" = RUNNING_UNLOCKED
           sleep 35
           adb shell cat /proc/meminfo | head -3
           run_class(){
