@@ -38,7 +38,15 @@ jobs:
           test -w /dev/kvm
           img='system-images;android-36;google_apis_ps16k;x86_64'
           sdkmanager --install "$img" "emulator" "platform-tools" >"$RUNNER_TEMP/packages.log"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/fixture-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd --name fixture --package "$img" --device "pixel_6"
+          avdmanager list avd
+          if [ ! -f "$ANDROID_AVD_HOME/fixture.ini" ]; then
+            test -f "$HOME/.android/avd/fixture.ini" && cp "$HOME/.android/avd/fixture.ini" "$ANDROID_AVD_HOME/"
+          fi
+          test -f "$ANDROID_AVD_HOME/fixture.ini"
+          emulator -list-avds
           emulator -avd fixture -port 5554 -accel on -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -camera-back none -camera-front none >"$RUNNER_TEMP/avd.log" 2>&1 &
           pid=$!
           export ANDROID_SERIAL=emulator-5554
