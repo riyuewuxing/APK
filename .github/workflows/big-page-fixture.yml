@@ -25,13 +25,24 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD:android-probe/app/src/main/java/com/neuroboost/ui/components/SafeImageImport.kt)" = 58bed985a64a5202396c568deaf68cfb4e3f5d57
           test "$(git rev-parse HEAD:android-probe/app/src/main/java/fixture/androidprobe/ProbeDatabase.kt)" = 426b1a0c902eb084c2b3b3a33509c3bc35adcd03
+          # KSP resolution on some runners fails before Android can start. Use
+          # the second Maven Central origin exclusively for the same KSP group.
+          cat > "$RUNNER_TEMP/central-origin.gradle" <<'EOF'
+          settingsEvaluated { settings ->
+            settings.pluginManagement.repositories.maven {
+              url = "https://repo1.maven.org/maven2/"
+              content { includeGroup("com.google.devtools.ksp") }
+            }
+          }
+          EOF
           build_fixture(){
-            bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests com.neuroboost.ui.components.SafeImageImportTest --console=plain
+            bash gradlew --init-script "$RUNNER_TEMP/central-origin.gradle" --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests com.neuroboost.ui.components.SafeImageImportTest --console=plain
           }
           if ! build_fixture 2>&1 | tee "$RUNNER_TEMP/build-public.log"; then
             grep -Eiq 'could not resolve plugin artifact|could not resolve all|could not (GET|HEAD)|read timed out' "$RUNNER_TEMP/build-public.log" || exit 1
             echo "Public repository resolution failed. Retry once after 25 s."
             sleep 25
+            for h in repo.maven.apache.org repo1.maven.org; do curl -sSL -o /dev/null -w "$h KSP POM: %{http_code}\\n" "https://$h/maven2/com/google/devtools/ksp/symbol-processing-gradle-plugin/2.3.9/symbol-processing-gradle-plugin-2.3.9.pom" || :; done
             build_fixture
           fi
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -P 16 -c 4 app/build/outputs/apk/debug/app-debug.apk
