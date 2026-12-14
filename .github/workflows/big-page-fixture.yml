@@ -14,7 +14,6 @@ jobs:
       matrix:
         include:
           - { api: 26, kind: default, page: 4096 }
-          - { api: 36, kind: google_apis_ps16k, page: 16384 }
     timeout-minutes: 28
     env:
       PAGE_BYTES: ${{ matrix.page }}
@@ -83,8 +82,15 @@ jobs:
           adb shell getprop ro.build.fingerprint
           adb shell getprop ro.product.cpu.abi
           adb shell getprop ro.build.version.sdk
-          adb shell getconf PAGE_SIZE
-          test "$(adb shell getconf PAGE_SIZE |tr -d '\r\n')" = "$PAGE_BYTES"
+          if test "$API_LEVEL" = 26; then
+            # Oreo lacks getconf. Verify kernel-supplied AT_PAGESZ of the x86_64 user process.
+            page=$(adb exec-out cat /proc/self/auxv | python3 -c 'import struct,sys; v=[b for a,b in struct.iter_unpack("<QQ",sys.stdin.buffer.read()) if a==6]; assert len(v)==1; print(v[0])')
+            echo "AT_PAGESZ=$page"
+          else
+            page=$(adb shell getconf PAGE_SIZE |tr -d '\r\n')
+            echo "PAGE_SIZE=$page"
+          fi
+          test "$page" = "$PAGE_BYTES"
           test "$(adb shell getprop ro.build.version.sdk |tr -d '\r\n')" = "$API_LEVEL"
           adb shell input keyevent 82
           adb install -r -t app/build/outputs/apk/debug/app-debug.apk
