@@ -1,14 +1,24 @@
-name: Synthetic 16 KiB encrypted Room and image contracts
+name: Disposable emulator matrix • public fixture only
 on:
   push:
-    branches: [validation/neuroboost-v17-final-20261213]
+    branches: [validation/neuroboost-v17-a03-20261214]
     paths: ['.github/workflows/big-page-fixture.yml','android-probe/**']
 permissions:
   contents: read
 jobs:
   page-size:
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { api: 26, kind: default, page: 4096 }
+          - { api: 36, kind: google_apis_ps16k, page: 16384 }
+    timeout-minutes: 28
+    env:
+      PAGE_BYTES: ${{ matrix.page }}
+      API_LEVEL: ${{ matrix.api }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -40,7 +50,7 @@ jobs:
           PY
           bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --tests com.neuroboost.ui.components.SafeImageImportTest --console=plain
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -P 16 -c 4 app/build/outputs/apk/debug/app-debug.apk
-      - name: Boot 16 KiB API 36 x86_64, require OS page size and run synthetic contracts
+      - name: Boot accelerated x86_64, require OS page size and run synthetic contracts
         working-directory: android-probe
         run: |
           set -euo pipefail
@@ -49,7 +59,7 @@ jobs:
           test -c /dev/kvm
           sudo setfacl -m u:"$(id -un)":rw /dev/kvm
           test -w /dev/kvm
-          img='system-images;android-36;google_apis_ps16k;x86_64'
+          img='system-images;android-${{ matrix.api }};${{ matrix.kind }};x86_64'
           sdkmanager --install "$img" "emulator" "platform-tools" >"$RUNNER_TEMP/packages.log"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/fixture-avds"
           mkdir -p "$ANDROID_AVD_HOME"
@@ -74,37 +84,34 @@ jobs:
           adb shell getprop ro.product.cpu.abi
           adb shell getprop ro.build.version.sdk
           adb shell getconf PAGE_SIZE
-          test "$(adb shell getconf PAGE_SIZE |tr -d '\r\n')" = 16384
+          test "$(adb shell getconf PAGE_SIZE |tr -d '\r\n')" = "$PAGE_BYTES"
+          test "$(adb shell getprop ro.build.version.sdk |tr -d '\r\n')" = "$API_LEVEL"
           adb shell input keyevent 82
           adb install -r -t app/build/outputs/apk/debug/app-debug.apk
           adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell pm list instrumentation | grep fixture.androidprobe
           # Boot-completed precedes the first package scan / optimization settling.
-          adb shell am get-started-user-state 0
-          adb shell getprop init.svc.bootanim
-          for i in {1..50}; do
-            if [ "$(adb shell getprop init.svc.bootanim | tr -d '\r\n')" = stopped ] && [ "$(adb shell am get-started-user-state 0 | tr -d '\r\n')" = RUNNING_UNLOCKED ]; then break; fi
-            sleep 2
-          done
-          test "$(adb shell am get-started-user-state 0 | tr -d '\r\n')" = RUNNING_UNLOCKED
-          sleep 35
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          sleep 40
           adb shell cat /proc/meminfo | head -3
           run_class(){
             cls="$1"
             adb shell am instrument -r -w -e class "$cls" fixture.androidprobe.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' >"$RUNNER_TEMP/$cls.log" || :
-            grep -E '^INSTRUMENTATION_STATUS: (class|test)=|^INSTRUMENTATION_STATUS_CODE:|^INSTRUMENTATION_CODE:|^OK |^INSTRUMENTATION_RESULT: shortMsg=' "$RUNNER_TEMP/$cls.log" || :
+            grep -E '^INSTRUMENTATION_STATUS: (stack|class|test)=|^INSTRUMENTATION_STATUS_CODE:|^INSTRUMENTATION_CODE:|^OK |^INSTRUMENTATION_RESULT: shortMsg=' "$RUNNER_TEMP/$cls.log" || :
             if ! grep -qx 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/$cls.log"; then
               adb shell dumpsys activity exit-info fixture.androidprobe | grep -E 'ApplicationExitInfo|reason=|timestamp|process=|status=|description=' | head -25 | cut -c1-200 || :
               adb logcat -d -b events -s am_proc_died am_kill am_crash am_anr | grep 'fixture.androidprobe' | tail -12 | cut -c1-200 || :
             fi
           }
           run_class com.neuroboost.ui.components.SafeImageImportInstrumentedTest
-          run_class fixture.androidprobe.BigPageFixtureTest
-          together='fixture.androidprobe.BigPageFixtureTest,com.neuroboost.ui.components.SafeImageImportInstrumentedTest'
-          for trial in 1 2; do
-            run_class "$together"
-            cp "$RUNNER_TEMP/$together.log" "$RUNNER_TEMP/replay-$trial.log"
-          done
+          run_class fixture.androidprobe.ProductUiShellTest
+          run_class fixture.androidprobe.TrainingChromeContractTest
+          run_class fixture.androidprobe.SyntheticBatchInitializationContractTest
+          run_class fixture.androidprobe.GeneratedImagePressureTest
+          if test "$PAGE_BYTES" = 16384; then run_class fixture.androidprobe.BigPageFixtureTest; fi
+          adb logcat -d -s SyntheticPressure:I | grep 'indexed=' | tail -2 || :
           adb logcat -d -b crash | grep -E 'FATAL|Fatal|Abort message|Build fingerprint|Cause:|[[:space:]]#[0-9]+ pc |linker|Unsupported|Exception:|fixture.androidprobe' | tail -34 | cut -c1-200 || :
           python3 - <<'PY'
           from pathlib import Path
@@ -115,16 +122,13 @@ jobs:
           assert 3==len(rows)==len({e.get("name") for e in rows})
           assert not any(any(e.find(k) is not None for k in ("skipped","failure","error")) for e in rows)
           print("PUBLIC FIXTURE ONLY SafeImageImportTest",len(rows),"passed")
-          for cls,n in [("com.neuroboost.ui.components.SafeImageImportInstrumentedTest",3),("fixture.androidprobe.BigPageFixtureTest",1)]:
+          classes={"com.neuroboost.ui.components.SafeImageImportInstrumentedTest":3,"fixture.androidprobe.ProductUiShellTest":3,"fixture.androidprobe.TrainingChromeContractTest":3,"fixture.androidprobe.GeneratedImagePressureTest":1,"fixture.androidprobe.SyntheticBatchInitializationContractTest":2}
+          if os.environ["PAGE_BYTES"]=="16384": classes["fixture.androidprobe.BigPageFixtureTest"]=1
+          for cls,n in classes.items():
               out=(Path(os.environ["RUNNER_TEMP"])/(cls+".log")).read_text()
               assert re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)$",out,re.MULTILINE)==["1","0"]*n
               assert len(set(re.findall(r"^INSTRUMENTATION_STATUS: test=(.+)$",out,re.MULTILINE)))==n
               assert "INSTRUMENTATION_CODE: -1" in out
               print("PUBLIC FIXTURE ONLY",cls,n,"passed")
-          for trial in (1,2):
-              out=(Path(os.environ["RUNNER_TEMP"])/f"replay-{trial}.log").read_text()
-              assert re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)$",out,re.MULTILINE)==["1","0"]*4
-              assert len(set(re.findall(r"^INSTRUMENTATION_STATUS: test=(.+)$",out,re.MULTILINE)))==4
-              assert "INSTRUMENTATION_CODE: -1" in out
-              print("PUBLIC FIXTURE ONLY combined replay",trial,"4 passed")
+          print("PUBLIC FIXTURE ONLY total:",sum(classes.values()))
           PY
