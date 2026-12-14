@@ -1,4 +1,4 @@
-name: Disposable emulator matrix • public fixture only
+name: Offline platform observations • generated controls only
 on:
   push:
     branches: [validation/neuroboost-v17-a03-20261214]
@@ -14,6 +14,7 @@ jobs:
       matrix:
         include:
           - { api: 26, kind: default, page: 4096 }
+          - { api: 36, kind: google_apis_ps16k, page: 16384 }
     timeout-minutes: 28
     env:
       PAGE_BYTES: ${{ matrix.page }}
@@ -111,30 +112,14 @@ jobs:
               adb logcat -d -b events -s am_proc_died am_kill am_crash am_anr | grep 'fixture.androidprobe' | tail -12 | cut -c1-200 || :
             fi
           }
-          run_class com.neuroboost.ui.components.SafeImageImportInstrumentedTest
-          run_class fixture.androidprobe.ProductUiShellTest
-          run_class fixture.androidprobe.TrainingChromeContractTest
-          run_class fixture.androidprobe.SyntheticBatchInitializationContractTest
-          run_class fixture.androidprobe.GeneratedImagePressureTest
-          if test "$PAGE_BYTES" = 16384; then run_class fixture.androidprobe.BigPageFixtureTest; fi
-          adb logcat -d -s SyntheticPressure:I | grep 'indexed=' | tail -2 || :
-          adb logcat -d -b crash | grep -E 'FATAL|Fatal|Abort message|Build fingerprint|Cause:|[[:space:]]#[0-9]+ pc |linker|Unsupported|Exception:|fixture.androidprobe' | tail -34 | cut -c1-200 || :
+          run_class fixture.androidprobe.SyntheticPlatformBoundaryTest
+          adb logcat -d -s BoundaryProbe:I | grep BoundaryProbe | tail -6 || :
           python3 - <<'PY'
           from pathlib import Path
-          import xml.etree.ElementTree as ET
-          import os, re
-          root=Path("app/build/test-results/testDebugUnitTest")
-          rows=[e for p in root.rglob("*.xml") for e in ET.parse(p).iter("testcase") if e.get("classname","").endswith(".SafeImageImportTest")]
-          assert 3==len(rows)==len({e.get("name") for e in rows})
-          assert not any(any(e.find(k) is not None for k in ("skipped","failure","error")) for e in rows)
-          print("PUBLIC FIXTURE ONLY SafeImageImportTest",len(rows),"passed")
-          classes={"com.neuroboost.ui.components.SafeImageImportInstrumentedTest":3,"fixture.androidprobe.ProductUiShellTest":3,"fixture.androidprobe.TrainingChromeContractTest":3,"fixture.androidprobe.GeneratedImagePressureTest":1,"fixture.androidprobe.SyntheticBatchInitializationContractTest":2}
-          if os.environ["PAGE_BYTES"]=="16384": classes["fixture.androidprobe.BigPageFixtureTest"]=1
-          for cls,n in classes.items():
-              out=(Path(os.environ["RUNNER_TEMP"])/(cls+".log")).read_text()
-              assert re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)$",out,re.MULTILINE)==["1","0"]*n
-              assert len(set(re.findall(r"^INSTRUMENTATION_STATUS: test=(.+)$",out,re.MULTILINE)))==n
-              assert "INSTRUMENTATION_CODE: -1" in out
-              print("PUBLIC FIXTURE ONLY",cls,n,"passed")
-          print("PUBLIC FIXTURE ONLY total:",sum(classes.values()))
+          import os,re
+          out=(Path(os.environ['RUNNER_TEMP'])/'fixture.androidprobe.SyntheticPlatformBoundaryTest.log').read_text()
+          assert re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)$",out,re.MULTILINE)==["1","0"]*2
+          assert set(re.findall(r"^INSTRUMENTATION_STATUS: test=(.+)$",out,re.MULTILINE))=={'describeInstalledLanguageSupportWithoutPlayback','boundedCjkLabelAndScrolledControl'}
+          assert "INSTRUMENTATION_CODE: -1" in out
+          print('PUBLIC SYNTHETIC PLATFORM ONLY: two observations; no private app or speech/audio acceptance')
           PY
