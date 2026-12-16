@@ -77,7 +77,47 @@ class SyntheticPlatformBoundaryTest {
         val textScale = mutableStateOf<Float?>(null)
         val drawing = AtomicReference<TextLayoutResult?>(null)
         val sample = "春风十里花开"
+        val trial = mutableStateOf(-1)
+        val touched = mutableListOf<Int>()
         rule.setContent {
+            val layout = trial.value
+            if (layout >= 0) {
+                androidx.compose.runtime.key(layout) {
+                    CompositionLocalProvider(LocalDensity provides Density(1.25f, 1f)) {
+                        LazyColumn(Modifier.testTag("probe-outer").width(260.dp).height(160.dp)) {
+                            item {
+                                LazyRow(
+                                    Modifier.testTag("probe-row").width(230.dp).background(Color.White),
+                                    contentPadding = PaddingValues(horizontal = if (layout == 1) 4.dp else 0.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(9) { index ->
+                                        val end = index == 0 || index == 8
+                                        val outer = if (layout != 2 && end) 1.03f else 1f
+                                        val inner = if (layout == 2 && end) 1.03f else 1f
+                                        Box(
+                                            Modifier.width(80.dp).height(48.dp)
+                                                .graphicsLayer { scaleX = outer }
+                                                .testTag("probe-$index")
+                                                .clickable(role = Role.Tab) { touched.add(index) }
+                                        ) {
+                                            if (end) Box(
+                                                Modifier.fillMaxSize()
+                                                    .padding(horizontal = if (layout == 2) 4.dp else 0.dp)
+                                                    .graphicsLayer { scaleX = inner }
+                                                    .background(Color.Black)
+                                                    .padding(horizontal = 2.dp)
+                                                    .background(Color.White)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return@setContent
+            }
             val fs = textScale.value
             if (fs != null) {
                 CompositionLocalProvider(LocalDensity provides Density(1.25f, fs)) {
@@ -229,6 +269,50 @@ class SyntheticPlatformBoundaryTest {
             val actual = checkNotNull(drawing.get())
             check(!actual.hasVisualOverflow && actual.getLineEnd(0,visibleEnd=true)==sample.length)
             Log.i("BoundaryProbe","text-axis scale=$fs ${metrics.joinToString(" ")} draw=${reading(actual)} diff=$diff ink=${first.count { it < 128 }}")
+        }
+        // The ends have two dark vertical bars of equal logical thickness.
+        // Observe the clipping asymmetry separately from actual scrolling and touch.
+        for (layout in 0..2) {
+            rule.runOnIdle { touched.clear(); trial.value = layout }
+            rule.waitForIdle()
+            val stripe = rule.onNodeWithTag("probe-row")
+            val measures = mutableListOf<String>()
+            for (index in listOf(0, 8)) {
+                val cell = rule.onNodeWithTag("probe-$index")
+                if (index != 0) {
+                    cell.assertIsNotDisplayed()
+                    stripe.performScrollToIndex(index)
+                    rule.waitForIdle()
+                }
+                val viewport = stripe.fetchSemanticsNode()
+                val box = cell.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode()
+                val left = box.positionInRoot.x - viewport.boundsInRoot.left
+                val limit = box.positionInRoot.x + box.size.width - viewport.boundsInRoot.right
+                val counter = AtomicInteger()
+                val expected = hasTestTag("probe-$index")
+                val guarded = SemanticsMatcher("six-match bound") { node ->
+                    val found = expected.matches(node)
+                    if (found && counter.incrementAndGet() == 6) throw ProbeBound()
+                    found
+                }
+                var stopped = false
+                try {
+                    rule.onNodeWithTag("probe-outer").performScrollToNode(guarded)
+                } catch (e: ProbeBound) {
+                    stopped = true
+                }
+                val px = stripe.captureToImage().toPixelMap()
+                val marks = (0 until px.width).filter { x -> px[x, px.height / 2].red < 0.5f }
+                check(marks.size >= 2)
+                val split = (marks.first() + marks.last()) / 2
+                val opening = marks.count { it < split }
+                val closing = marks.count { it > split }
+                measures += "$index/$left/$limit/${counter.get()}/$stopped/$opening/$closing"
+                cell.assertIsDisplayed().performTouchInput { click() }
+                rule.waitForIdle()
+                rule.runOnIdle { check(touched == if (index == 0) listOf(0) else listOf(0, 8)) }
+            }
+            Log.i("BoundaryProbe", "reserve layout=$layout index/start/limit/hits/halted/marks=$measures taps=$touched")
         }
     }
 }
