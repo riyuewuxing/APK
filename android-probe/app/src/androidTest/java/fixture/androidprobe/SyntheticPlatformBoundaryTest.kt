@@ -2,6 +2,16 @@ package fixture.androidprobe
 
 import android.speech.tts.TextToSpeech
 import android.util.Log
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
+import kotlin.math.abs
+import kotlin.math.sign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -55,7 +65,33 @@ class SyntheticPlatformBoundaryTest {
     @Test fun boundedCjkLabelAndScrolledControl() {
         var clicks = 0
         val sentence = "示例文字仅说明此处有一行或多行页面信息。"
+        val factor = mutableStateOf<Float?>(null)
+        var targetHits = 0
         rule.setContent {
+            val selected = factor.value
+            if (selected != null) {
+                CompositionLocalProvider(LocalDensity provides Density(1.25f, 1f)) {
+                    LazyColumn(Modifier.padding(20.dp).width(236.dp).height(120.dp)) {
+                        item {
+                            LazyRow(
+                                Modifier.testTag("choice-strip").width(230.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(9) { i ->
+                                    val scale = if (i == 0) selected else 1f
+                                    Box(
+                                        Modifier.width(80.dp).height(36.dp)
+                                            .graphicsLayer { scaleX = scale; scaleY = scale }
+                                            .testTag("cell-$i")
+                                            .clickable(role = Role.Tab) { if (i == 4) targetHits++ }
+                                    ) { Text("Item $i") }
+                                }
+                            }
+                        }
+                    }
+                }
+                return@setContent
+            }
             val density = LocalDensity.current.density
             CompositionLocalProvider(LocalDensity provides Density(density, 1.4f)) {
                 Column(Modifier.width(285.dp).height(176.dp).verticalScroll(rememberScrollState()).padding(12.dp)) {
@@ -79,5 +115,39 @@ class SyntheticPlatformBoundaryTest {
         button.assertIsDisplayed().performTouchInput { click() }
         rule.runOnIdle { check(clicks == 1) }
         Log.i("BoundaryProbe","text size=${l.size} lines=${l.lineCount} overflow=${l.hasVisualOverflow} clicks=$clicks")
+        // Observe the leading-edge geometry without invoking any unbounded
+        // scroll-to-descendant loop. The list is entirely synthetic.
+        val strip = rule.onNodeWithTag("choice-strip")
+        for (f in listOf(1f, 0.97f, 1.03f)) {
+            rule.runOnIdle { factor.value = f }
+            rule.waitForIdle()
+            val samples = mutableListOf<String>()
+            repeat(3) {
+                val viewport = strip.fetchSemanticsNode()
+                val first = rule.onNodeWithTag("cell-0").assertIsDisplayed().fetchSemanticsNode()
+                val left = first.positionInRoot.x - viewport.boundsInRoot.left
+                val right = first.positionInRoot.x + first.size.width - viewport.boundsInRoot.right
+                val by = when {
+                    left.sign != right.sign -> 0f
+                    abs(left) < abs(right) -> left
+                    else -> right
+                }
+                val offset = rule.runOnIdle { viewport.config[SemanticsProperties.HorizontalScrollAxisRange].value() }
+                var dispatched = false
+                if (by != 0f) {
+                    strip.performSemanticsAction(SemanticsActions.ScrollBy) { move -> dispatched = move(by, 0f) }
+                    rule.waitForIdle()
+                }
+                samples += "$left/$right/$by/$offset/$dispatched"
+            }
+            Log.i("BoundaryProbe","edge factor=$f left/right/by/offset/dispatched=$samples")
+        }
+        val destination = rule.onNodeWithTag("cell-4")
+        destination.assertIsNotDisplayed()
+        strip.performScrollToIndex(4)
+        rule.waitForIdle()
+        destination.assertIsDisplayed().performTouchInput { click() }
+        rule.runOnIdle { check(targetHits == 1) }
+        Log.i("BoundaryProbe","bounded selection targetHits=$targetHits")
     }
 }
