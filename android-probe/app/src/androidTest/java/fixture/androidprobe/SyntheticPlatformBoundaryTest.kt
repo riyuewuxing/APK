@@ -5,6 +5,12 @@ import android.util.Log
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.text.style.TextOverflow
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -62,16 +68,42 @@ class SyntheticPlatformBoundaryTest {
         }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun boundedCjkLabelAndScrolledControl() {
         var clicks = 0
         val sentence = "示例文字仅说明此处有一行或多行页面信息。"
         val factor = mutableStateOf<Float?>(null)
         var targetHits = 0
+        val textScale = mutableStateOf<Float?>(null)
+        val drawing = AtomicReference<TextLayoutResult?>(null)
+        val sample = "春风十里花开"
         rule.setContent {
+            val fs = textScale.value
+            if (fs != null) {
+                CompositionLocalProvider(LocalDensity provides Density(1.25f, fs)) {
+                    Column(Modifier.background(Color.White).width(258.dp)) {
+                        for (name in listOf("basic", "linked", "cut")) {
+                            BoxWithConstraints(Modifier.width(if (name == "cut") 54.dp else 239.dp)) {
+                                check(maxWidth > 45.dp)
+                                val tag = Modifier.testTag(name)
+                                if (name == "linked") {
+                                    Text(sample, tag, color = Color.Black, fontSize = 16.sp, lineHeight = 24.sp,
+                                        onTextLayout = { drawing.set(it) })
+                                } else {
+                                    Text(sample, tag, color = Color.Black, fontSize = 16.sp, lineHeight = 24.sp,
+                                        maxLines = if (name == "cut") 1 else Int.MAX_VALUE,
+                                        overflow = if (name == "cut") TextOverflow.Ellipsis else TextOverflow.Clip)
+                                }
+                            }
+                        }
+                    }
+                }
+                return@setContent
+            }
             val selected = factor.value
             if (selected != null) {
                 CompositionLocalProvider(LocalDensity provides Density(1.25f, 1f)) {
-                    LazyColumn(Modifier.padding(20.dp).width(236.dp).height(120.dp)) {
+                    LazyColumn(Modifier.testTag("outer-list").padding(20.dp).width(236.dp).height(120.dp)) {
                         item {
                             LazyRow(
                                 Modifier.testTag("choice-strip").width(230.dp),
@@ -118,6 +150,8 @@ class SyntheticPlatformBoundaryTest {
         // Observe the leading-edge geometry without invoking any unbounded
         // scroll-to-descendant loop. The list is entirely synthetic.
         val strip = rule.onNodeWithTag("choice-strip")
+        class ProbeBound : RuntimeException()
+        val branches = mutableListOf<String>()
         for (f in listOf(1f, 0.97f, 1.03f)) {
             rule.runOnIdle { factor.value = f }
             rule.waitForIdle()
@@ -141,6 +175,23 @@ class SyntheticPlatformBoundaryTest {
                 samples += "$left/$right/$by/$offset/$dispatched"
             }
             Log.i("BoundaryProbe","edge factor=$f left/right/by/offset/dispatched=$samples")
+            val hits = AtomicInteger()
+            val marker = hasTestTag("cell-0")
+            val capped = SemanticsMatcher("bounded ID match") { node ->
+                val found = marker.matches(node)
+                if (found && hits.incrementAndGet() == 5) throw ProbeBound()
+                found
+            }
+            var halted = false
+            try {
+                rule.onNodeWithTag("outer-list").performScrollToNode(capped)
+            } catch (e: ProbeBound) {
+                halted = true
+            }
+            val now = strip.fetchSemanticsNode()
+            val after = rule.runOnIdle { now.config[SemanticsProperties.HorizontalScrollAxisRange].value() }
+            check(hits.get() in 1..5)
+            branches += "$f/${hits.get()}/$halted/$after"
         }
         val destination = rule.onNodeWithTag("cell-4")
         destination.assertIsNotDisplayed()
@@ -148,6 +199,36 @@ class SyntheticPlatformBoundaryTest {
         rule.waitForIdle()
         destination.assertIsDisplayed().performTouchInput { click() }
         rule.runOnIdle { check(targetHits == 1) }
-        Log.i("BoundaryProbe","bounded selection targetHits=$targetHits")
+        Log.i("BoundaryProbe","framework=$branches bounded selection targetHits=$targetHits")
+        fun reading(l: TextLayoutResult): String {
+            return listOf(l.size.width,l.size.height,l.multiParagraph.width,l.multiParagraph.height,
+                l.getLineEnd(0, visibleEnd = true),l.isLineEllipsized(0),l.didOverflowWidth,l.didOverflowHeight).joinToString("/")
+        }
+        for (fs in listOf(1f,1.5f,2f)) {
+            rule.runOnIdle { drawing.set(null); textScale.value = fs }
+            rule.waitForIdle()
+            val metrics = mutableListOf<String>()
+            val pixels = mutableListOf<IntArray>()
+            for (id in listOf("basic","linked","cut")) {
+                val n = rule.onNodeWithTag(id,useUnmergedTree=true).assertIsDisplayed()
+                val observed = mutableListOf<TextLayoutResult>()
+                n.performSemanticsAction(SemanticsActions.GetTextLayoutResult){ read -> check(read(observed)) }
+                val measurement = observed.single()
+                check(measurement.layoutInput.text.text == sample)
+                check(measurement.lineCount == 1)
+                if(id=="cut") check(measurement.isLineEllipsized(0))
+                metrics += "$id=${reading(measurement)}"
+                val snap = n.captureToImage()
+                val im = snap.toPixelMap()
+                val ink = IntArray(im.width*im.height) { i -> (255f*im[i%im.width,i/im.width].red).toInt() }
+                check(ink.any { it < 128 } && ink.any { it > 235 })
+                if (id != "cut") pixels.add(ink)
+            }
+            val first = pixels[0]; val second = pixels[1]
+            val diff = if (first.size!=second.size) -1 else first.indices.count { first[it]!=second[it] }
+            val actual = checkNotNull(drawing.get())
+            check(!actual.hasVisualOverflow && actual.getLineEnd(0,visibleEnd=true)==sample.length)
+            Log.i("BoundaryProbe","text-axis scale=$fs ${metrics.joinToString(" ")} draw=${reading(actual)} diff=$diff ink=${first.count { it < 128 }}")
+        }
     }
 }
