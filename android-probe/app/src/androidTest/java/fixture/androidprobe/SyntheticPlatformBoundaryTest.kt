@@ -2,6 +2,9 @@ package fixture.androidprobe
 
 import android.speech.tts.TextToSpeech
 import android.util.Log
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.clickable
@@ -93,8 +96,21 @@ class SyntheticPlatformBoundaryTest {
                                 ) {
                                     items(9) { index ->
                                         val end = index == 0 || index == 8
-                                        val outer = if (layout != 2 && end) 1.03f else 1f
+                                        val outer = if (layout < 2 && end) 1.03f else 1f
                                         val inner = if (layout == 2 && end) 1.03f else 1f
+                                        val surface = when (layout) {
+                                            3 -> 1.0f
+                                            4 -> 1.06f
+                                            5 -> 1.085f
+                                            else -> null
+                                        }
+                                        // A pair of plain ruler marks on the drawing canvas, separate
+                                        // from the fixed hit region of the synthetic test fixture.
+                                        val ink = if (surface == null) Modifier else Modifier.drawWithContent {
+                                            scale(scaleX = surface, scaleY = 1f, pivot = center) {
+                                                this@drawWithContent.drawContent()
+                                            }
+                                        }
                                         Box(
                                             Modifier.width(80.dp).height(48.dp)
                                                 .graphicsLayer { scaleX = outer }
@@ -103,7 +119,8 @@ class SyntheticPlatformBoundaryTest {
                                         ) {
                                             if (end) Box(
                                                 Modifier.fillMaxSize()
-                                                    .padding(horizontal = if (layout == 2) 4.dp else 0.dp)
+                                                    .padding(horizontal = if (layout >= 2) 4.dp else 0.dp)
+                                                    .then(ink)
                                                     .graphicsLayer { scaleX = inner }
                                                     .background(Color.Black)
                                                     .padding(horizontal = 2.dp)
@@ -272,11 +289,12 @@ class SyntheticPlatformBoundaryTest {
         }
         // The ends have two dark vertical bars of equal logical thickness.
         // Observe the clipping asymmetry separately from actual scrolling and touch.
-        for (layout in 0..2) {
+        for (layout in 0..5) {
             rule.runOnIdle { touched.clear(); trial.value = layout }
             rule.waitForIdle()
             val stripe = rule.onNodeWithTag("probe-row")
             val measures = mutableListOf<String>()
+            val sides = mutableListOf<String>()
             for (index in listOf(0, 8)) {
                 val cell = rule.onNodeWithTag("probe-$index")
                 if (index != 0) {
@@ -308,11 +326,27 @@ class SyntheticPlatformBoundaryTest {
                 val opening = marks.count { it < split }
                 val closing = marks.count { it > split }
                 measures += "$index/$left/$limit/${counter.get()}/$stopped/$opening/$closing"
+                if (layout >= 3) {
+                    check(!stopped && counter.get() == 1)
+                    check(box.size.width == 100 && box.size.height == 60)
+                    check(abs(if (index == 0) left else limit) < 0.01f)
+                    val low = marks.first() - left.toInt()
+                    val high = left.toInt() + 99 - marks.last()
+                    check(low >= 0 && high >= 0 && abs(low - high) <= 1)
+                    sides += "$index:$low:$high"
+                    val edgeX = if (index == 0) 2f else 97f
+                    cell.performTouchInput { click(Offset(edgeX, 30f)) }
+                    rule.waitForIdle()
+                }
                 cell.assertIsDisplayed().performTouchInput { click() }
                 rule.waitForIdle()
-                rule.runOnIdle { check(touched == if (index == 0) listOf(0) else listOf(0, 8)) }
+                rule.runOnIdle {
+                    val wanted = if (layout < 3) listOf(0, 8) else listOf(0, 0, 8, 8)
+                    check(touched == if (index == 0) wanted.take(wanted.size / 2) else wanted)
+                }
             }
-            Log.i("BoundaryProbe", "reserve layout=$layout index/start/limit/hits/halted/marks=$measures taps=$touched")
+            val extra = if (layout < 3) "" else " sideInsets=$sides"
+            Log.i("BoundaryProbe", "reserve layout=$layout index/start/limit/hits/halted/marks=$measures taps=$touched$extra")
         }
     }
 }
