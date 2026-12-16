@@ -1,0 +1,58 @@
+name: Public POM integrity check
+on:
+  push:
+    branches: ['validation/public-pom-readback-20261216']
+    paths: ['.github/workflows/public-pom-readback-20261216.yml']
+permissions:
+  contents: read
+jobs:
+  metadata:
+    if: github.repository == 'riyuewuxing/APK' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/validation/public-pom-readback-20261216'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify six public Maven Central POMs; retain checksums only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, pathlib, urllib.request, xml.etree.ElementTree as ET
+          coordinates = [
+              'com.google.code.findbugs:jsr305:3.0.2',
+              'com.google.dagger:dagger:2.51.1',
+              'com.google.dagger:hilt-core:2.51.1',
+              'com.google.devtools.ksp:symbol-processing-api:1.9.0-1.0.13',
+              'com.google.devtools.ksp:symbol-processing-api:1.9.20-1.0.14',
+              'com.google.devtools.ksp:symbol-processing-api:1.9.24-1.0.20',
+          ]
+          def get(url):
+              with urllib.request.urlopen(url, timeout=12) as r:
+                  assert r.status == 200 and r.geturl() == url
+                  data = r.read(65537)
+              assert 0 < len(data) <= 65536
+              return data
+          rows = []
+          for coordinate in coordinates:
+              group, module, version = coordinate.split(':')
+              url = 'https://repo.maven.apache.org/maven2/' + '/'.join((group.replace('.', '/'), module, version, module + '-' + version + '.pom'))
+              data = get(url)
+              sha1 = get(url + '.sha1').decode('ascii').strip().lower()
+              assert hashlib.sha1(data).hexdigest() == sha1
+              root = ET.fromstring(data)
+              assert root.findtext('{*}artifactId') == module
+              assert (root.findtext('{*}groupId') or root.findtext('{*}parent/{*}groupId')) == group
+              assert (root.findtext('{*}version') or root.findtext('{*}parent/{*}version')) == version
+              rows.append(dict(artifact=coordinate, bytes=len(data), sha1=sha1, sha256=hashlib.sha256(data).hexdigest()))
+              print(coordinate, len(data), 'verified')
+          report = (json.dumps(rows, indent=2, sort_keys=True) + '\n').encode()
+          assert len(rows) == 6 and len(report) < 16384
+          pathlib.Path('checksums.json').write_bytes(report)
+          print('receipt SHA256', hashlib.sha256(report).hexdigest())
+          PY
+      - name: Upload public checksums
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public-pom-checksums
+          path: checksums.json
+          if-no-files-found: error
+          retention-days: 1
